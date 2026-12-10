@@ -1,0 +1,153 @@
+#!/bin/sh
+# 99-n60pro-defaults - first-boot settings for the N60 Pro custom build
+# Runs once on first boot, then deletes itself.
+#
+# 2026-12-10 v1 官方版（25.12，apk）：以社区版 99 脚本为底，删 opkg 相关段
+# （25.12 包管理已由 opkg 换成 apk，没有 /etc/opkg/distfeeds.conf，也没有
+# immortalwrt_openclash 二进制源问题）；其余与社区版相同。
+#
+# v4: use `uci -q` (quiet) so a single failing line cannot abort the script
+# or block its deletion (a uci-defaults script that exits non-zero may be
+# kept and re-run on every boot, overwriting manual changes). The script
+# always ends with `exit 0`.
+
+# 2026-12-07: default LAN 192.168.10.1/24 (DECIDED 2026-12-07 user: IP改10.1;
+# overrides 2026-11-18 keep-6.1 decision.
+# 2026-12-07 21:57 用户反馈：刷 #8 后网关仍是 6.1，未变成 10.1。核查：build.yml 的
+# "Load custom configuration" 步确有 "[ -e files ] && mv files openwrt/files"，本脚本
+# 在镜像里；脚本本身写法也正确。未变成 10.1 最可能的原因：① 刷机时勾了“保留设置”，
+# 旧的 /etc/config/network（6.1）被恢复；② 电脑仍是 6.1 段静态 IP 或旧 DHCP 租约，
+# 看到的网关是电脑自己的旧配置，不是路由器的。加固：DHCP 范围显式写死，并写 logger，
+# 刷后可在系统日志里核对本脚本是否跑过（搜 n60pro-defaults）。
+# 本脚本只在全新刷机后首次启动跑一次，跑完自删；已在运行的路由器不会被它改 IP。
+# 要让它生效，须不保留设置刷机（U-Boot 恢复页直刷从不保留设置，最稳）；刷后电脑
+# 须改自动获取（DHCP）或固定 192.168.10.x，否则电脑仍走旧网关 6.1，连不上 10.1。
+uci -q set network.lan.ipaddr='192.168.10.1'
+uci -q set network.lan.netmask='255.255.255.0'
+uci -q set dhcp.lan.start='100'
+uci -q set dhcp.lan.limit='150'
+uci -q set dhcp.lan.leasetime='7d'
+uci -q commit network
+uci -q commit dhcp
+logger -t n60pro-defaults "LAN set to 192.168.10.1/24, DHCP 192.168.10.100-249"
+
+# IPv6（2026-12-07 用户定：需要使用 IPv6，优化）。
+# WAN6 用 DHCPv6 向运营商要前缀委派（PD），LAN 用 RA + DHCPv6 分 /64。
+# 以下全用 uci -q，某行失败静默跳过，不影响脚本 exit 0（见文件头 v4 说明）。
+# 注意：wan6 节区是默认底包建的，若不存在则这几行静默跳过，不报错。
+uci -q set network.wan6.proto='dhcpv6'
+uci -q set network.wan6.reqprefix='auto'
+uci -q set network.lan.ip6assign='64'
+uci -q commit network
+uci -q set dhcp.lan.ra='server'
+uci -q set dhcp.lan.dhcpv6='server'
+uci -q set dhcp.lan.ra_management='1'
+uci -q commit dhcp
+
+# Disable wireless by default (wired main router)
+# 遍历全部 wifi-device 节区关掉，不依赖具体节区名（官方 25.12 用开源 mt76 驱动，
+# 节区名随驱动而定；社区版 mtwifi 的 MT7986_1_1/MT7986_1_2 是 padavanonly 专属，
+# 这里不依赖它）。
+for _sec in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-device/\1/p'); do
+  uci -q set wireless."$_sec".disabled='1'
+done
+uci -q commit wireless
+
+# Timezone + NTP (2026-11-16, borrowed from coolsnowwolf/lede zzz-default-settings):
+# default is UTC; set Asia/Shanghai and domestic NTP so logs/schedules are local time.
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q delete system.ntp.server
+uci -q add_list system.ntp.server='ntp1.aliyun.com'
+uci -q add_list system.ntp.server='ntp.tencent.com'
+uci -q add_list system.ntp.server='ntp.ntsc.ac.cn'
+uci -q add_list system.ntp.server='time.apple.com'
+uci -q commit system
+
+# Default LuCI theme: Argon
+uci -q set luci.main.mediaurlbase='/luci-static/argon'
+# Default LuCI language: Simplified Chinese
+uci -q set luci.main.lang='zh_cn'
+uci -q commit luci
+
+# adblock-fast: enable with light lists only (v2, 2026-12-09, 社区版同款)
+# 上游默认（openwrt/packages，files/etc/config/adblock-fast 原文）：
+# enabled '0'，dns 'dnsmasq.servers'，force_dns '1'，全部 file_url 列表 enabled '0'。
+# 不预置启用等于白装，所以这里启用并只开三条轻量列表；其余大列表保持关闭。
+# 三条列表体积（上游默认配置里的 size 字段）：StevenBlack 约 4.8MB、1Hosts-Lite 约 2.8MB、
+# AdAway 约 0.24MB，合计约 7.8MB 规则文件；Hagezi-Pro（约 3.5MB）、OISD-Big（约 6.2MB）、
+# AdguardTeam CNAME Trackers（约 6.2MB）等大列表不开——上游文档与论坛实测都指出，
+# 全开默认列表会让 dnsmasq 内存上百 MB，512MB 路由器没必要。
+# file_url 是匿名节区，用下标遍历、按 name 匹配，不依赖上游列表顺序。
+# 注意：列表须联网下载（jsdelivr/pages.dev 等直连）；首次启动 WAN 未通时下载失败只记日志，
+# 服务不崩溃，WAN 通后在 LuCI 服务 > AdBlock-Fast 里点“刷新”即可。
+_i=0
+while [ $_i -lt 32 ]; do
+  _name=$(uci -q get adblock-fast.@file_url[$_i].name 2>/dev/null)
+  [ -z "$_name" ] && break
+  case "$_name" in
+    'StevenBlack - Unified hosts'|'1Hosts - Lite'|'AdAway - Hosts')
+      uci -q set adblock-fast.@file_url[$_i].enabled='1' ;;
+  esac
+  _i=$(( _i + 1 ))
+done
+uci -q set adblock-fast.config.enabled='1'
+uci -q commit adblock-fast
+logger -t n60pro-defaults "adblock-fast enabled (StevenBlack + 1Hosts-Lite + AdAway)"
+
+# One-click extroot in LuCI Custom Commands (v3, 2026-12-09, user asked, 社区版同款)
+# The script itself lives at /usr/bin/n60pro-extroot.sh (files/usr/bin/ in the
+# build source). Pre-seed one entry in LuCI System > Custom Commands so the
+# user only has to click Run: it copies /overlay to the ext4 USB stick
+# (/dev/sda1), adds the fstab /overlay mount and reboots. Idempotent: only
+# add if no entry already points at the script (reflash + re-run safe).
+# luci-app-commands stores its entries in /etc/config/luci, section 'command'
+# (name / command / param / public); uci -q keeps this silent if luci config
+# is not there yet, and the script still runs from ttyd/SSH either way.
+if ! uci -q show luci 2>/dev/null | grep -q 'n60pro-extroot.sh'; then
+  uci -q add luci command >/dev/null 2>&1
+  uci -q set luci.@command[-1].name='U盘扩容 /overlay (extroot)'
+  uci -q set luci.@command[-1].command='/usr/bin/n60pro-extroot.sh'
+  uci -q set luci.@command[-1].param='0'
+  uci -q set luci.@command[-1].public='0'
+  uci -q commit luci
+  logger -t n60pro-defaults "custom command added: U盘扩容 /overlay (extroot)"
+fi
+
+# Extra one-click commands (v3, 2026-12-09, user asked: convenience, 社区版同款)
+# Restart OpenClash (proxy stuck / nodes not switching) and restart network
+# (WAN lost / DHCP stuck) from LuCI System > Custom Commands, no SSH or
+# power cycle. Same idempotent pattern as the extroot entry above.
+# Note: after "重启网络", the LuCI page itself drops for ~30s; refresh it.
+for _cmd in '重启 OpenClash|/etc/init.d/openclash restart' '重启网络|/etc/init.d/network restart'; do
+  _name="${_cmd%%|*}"; _run="${_cmd#*|}"
+  if ! uci -q show luci 2>/dev/null | grep -Fq "$_run"; then
+    uci -q add luci command >/dev/null 2>&1
+    uci -q set luci.@command[-1].name="$_name"
+    uci -q set luci.@command[-1].command="$_run"
+    uci -q set luci.@command[-1].param='0'
+    uci -q set luci.@command[-1].public='0'
+    uci -q commit luci
+    logger -t n60pro-defaults "custom command added: $_name"
+  fi
+done
+
+# Weekly scheduled reboot (v3, 2026-12-09, user asked: convenience, 社区版同款)
+# Every Sunday 03:00 (cron "0 3 * * 0"; 03:00 matches the weekly upstream-check
+# time). The autoreboot service is enabled by default (S50autoreboot) and
+# installs the cron from this config on boot. About one minute of downtime;
+# turn it off in LuCI System > Scheduled Reboot if not wanted.
+uci -q set autoreboot.@schedule[0].enabled='1'
+uci -q set autoreboot.@schedule[0].week='0'
+uci -q set autoreboot.@schedule[0].hour='3'
+uci -q set autoreboot.@schedule[0].minute='0'
+uci -q set autoreboot.@schedule[0].day='*'
+uci -q set autoreboot.@schedule[0].month='*'
+uci -q commit autoreboot
+logger -t n60pro-defaults "autoreboot preset: every Sunday 03:00"
+
+# 2026-12-10 v1 注：25.12 用 apk，不装 opkg；社区版的 opkg 段（注释掉
+# immortalwrt_openclash 二进制源）不适用，已删除。apk 的软件源配置在
+# /etc/apk/repositories.d/，由底包自带，无需本脚本处理。
+
+exit 0

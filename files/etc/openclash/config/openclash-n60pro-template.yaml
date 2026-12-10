@@ -1,0 +1,185 @@
+# OpenClash 模板（2026-12-10）：由现用配置 openclash-n60pro-no-sniffer.yaml 脱敏得到。
+# 用法：复制一份，按 proxies 段的占位符填好 5 个节点，再到 LuCI → OpenClash → 配置文件管理上传；
+# 不要直接选本文件运行（占位符连不上）。节点信息（地址/UUID/公钥等）已全部去掉，本文件不含任何凭证，可进公开库。
+# 结构要点：顶层 PROXY 为 fallback，按 [BWG, RN] 顺序切（BWG 只要还有活节点就不切 RN）；
+# BWG/RN 组内用 url-test 按延迟选（tolerance 200ms）；内网直连 2 行在规则最前；嗅探已按修好的写法内置。
+# 注意：OpenClash 上传校验只看文件前 5000 字节，改本文件时别在 mixed-port/mode 前面加长说明。
+
+mixed-port: 7893
+allow-lan: true
+bind-address: "*"
+mode: rule
+log-level: info
+ipv6: true
+unified-delay: true
+tcp-concurrent: true
+external-controller: 127.0.0.1:9090
+external-ui: "/usr/share/openclash/ui"
+secret: ""
+
+dns:
+  enable: true
+  listen: 0.0.0.0:53
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "time.*.com"
+    - "ntp.*.com"
+    - "*.ntp.org"
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - https://dns.alidns.com/dns-query
+  fallback:
+    - 8.8.8.8
+    - 1.1.1.1
+    - https://dns.cloudflare.com/dns-query
+  fallback-filter:
+    geoip-code: CN
+    ipcidr:
+      - 240.0.0.0/4
+
+sniffer:
+  enable: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080-8880]
+  override-destination: false
+  skip-domain:
+    - "+.weixin.qq.com"
+    - "+.wx.qq.com"
+    - "+.servicewechat.com"
+    - "+.qq.com"
+
+proxies:
+  - name: "BWG-REALITY"
+    type: vless
+    server: <BWG IPv4 地址>
+    port: 8443
+    uuid: <BWG-REALITY UUID>
+    udp: true
+    tls: true
+    servername: <REALITY SNI>
+    network: tcp
+    flow: xtls-rprx-vision
+    reality-opts:
+      public-key: <BWG REALITY 公钥>
+      short-id: <BWG short-id>
+      spider-x: <BWG spider-x>
+      support-x25519mlkem768: true
+    client-fingerprint: chrome
+
+  - name: "BWG-WS-CDN"
+    type: vless
+    server: <BWG CDN 域名>
+    port: 443
+    uuid: <BWG-WS-CDN UUID>
+    udp: true
+    tls: true
+    servername: <BWG CDN 域名>
+    network: ws
+    ws-opts:
+      path: <WS 路径>
+      headers:
+        Host: <BWG CDN 域名>
+    client-fingerprint: chrome
+
+  - name: "BWG-REALITY-IPV6"
+    type: vless
+    server: "<BWG IPv6 地址>"
+    port: 8443
+    uuid: <BWG-REALITY UUID>
+    udp: true
+    tls: true
+    servername: <REALITY SNI>
+    network: tcp
+    flow: xtls-rprx-vision
+    reality-opts:
+      public-key: <BWG REALITY 公钥>
+      short-id: <BWG short-id>
+      spider-x: <BWG spider-x>
+      support-x25519mlkem768: true
+    client-fingerprint: chrome
+
+  - name: "RN-REALITY"
+    type: vless
+    server: <RN IPv4 地址>
+    port: 8443
+    uuid: <RN-REALITY UUID>
+    udp: true
+    tls: true
+    servername: <REALITY SNI>
+    network: tcp
+    flow: xtls-rprx-vision
+    reality-opts:
+      public-key: <RN REALITY 公钥>
+      short-id: <RN short-id>
+      spider-x: <RN spider-x>
+      support-x25519mlkem768: true
+    client-fingerprint: chrome
+
+  - name: "RN-CDN"
+    type: vless
+    server: <RN CDN 地址>
+    port: 2053
+    uuid: <RN-CDN UUID>
+    udp: true
+    tls: true
+    servername: <RN CDN 域名>
+    alpn:
+      - h2
+      - http/1.1
+    client-fingerprint: chrome
+    network: xhttp
+    xhttp-opts:
+      path: <XHTTP 路径>
+      host: <RN CDN 域名>
+      mode: auto
+      x-padding-bytes: "100-1000"
+
+proxy-groups:
+  - name: "BWG"
+    type: url-test
+    proxies:
+      - "BWG-REALITY"
+      - "BWG-REALITY-IPV6"
+      - "BWG-WS-CDN"
+    url: "https://www.gstatic.com/generate_204"
+    interval: 60
+    tolerance: 200
+  - name: "RN"
+    type: url-test
+    proxies:
+      - "RN-REALITY"
+      - "RN-CDN"
+    url: "https://www.gstatic.com/generate_204"
+    interval: 60
+    tolerance: 200
+  - name: "PROXY"
+    type: fallback
+    proxies:
+      - "BWG"
+      - "RN"
+    url: "https://www.gstatic.com/generate_204"
+    interval: 60
+
+rules:
+  # 内网直连：私有地址不在 CN 库里，不加这两行会落到 MATCH,PROXY
+  - GEOIP,private,DIRECT,no-resolve
+  - GEOSITE,private,DIRECT
+  - GEOIP,CN,DIRECT
+  - GEOSITE,cn,DIRECT
+  - MATCH,PROXY

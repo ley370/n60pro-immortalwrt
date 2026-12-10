@@ -10,10 +10,16 @@ on:
         type: choice
         options:
           - openwrt-25.12
+  schedule:
+    # 每周日 03:00（北京时间）检查上游：有更新才编，无更新则跳过。
+    # 用 UTC 写：每周六 19:00 UTC = 每周日 03:00 CST。
+    # 2026-12-10 v1：官方版新增（社区版同机制）；手动触发永远编。
+    - cron: '0 19 * * 6'
 
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
-  REPO_BRANCH: ${{ inputs.branch }}
+  # 定时触发时 inputs.branch 为空，须带默认值，否则 git clone -b 会失败。
+  REPO_BRANCH: ${{ inputs.branch || 'openwrt-25.12' }}
   CONFIG_FILE: n60-pro.config
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
@@ -21,8 +27,48 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
-  build:
+  # 上游检查：比对官方 ImmortalWrt openwrt-25.12 分支 HEAD 与库内
+  # last-built-upstream-sha.txt。手动触发永远编；定时触发只在上游有更新时编；
+  # 无更新时 build 任务直接跳过。
+  # 2026-12-10 v1：官方版新增（社区版同机制）。
+  check:
     runs-on: ubuntu-22.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      upstream_sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check upstream
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "sha=" >> $GITHUB_OUTPUT
+            echo "Manual trigger: always build."
+            exit 0
+          fi
+          CURRENT=$(git ls-remote "$REPO_URL" "refs/heads/$REPO_BRANCH" | cut -f1)
+          LAST=$(cat last-built-upstream-sha.txt 2>/dev/null | tr -d ' \n\r' || true)
+          echo "sha=$CURRENT" >> $GITHUB_OUTPUT
+          echo "upstream HEAD: $CURRENT"
+          echo "last built:    ${LAST:-<none>}"
+          if [ -z "$CURRENT" ]; then echo "ERROR: ls-remote returned empty"; exit 1; fi
+          if [ "$CURRENT" != "$LAST" ]; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "Upstream updated: build."
+          else
+            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "Upstream unchanged: skip."
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v5 # v14: Node 24 (v4 was Node 20, deprecated)
@@ -45,9 +91,9 @@ jobs:
         uses: actions/cache@v5 # v14: Node 24 (v4 was Node 20, deprecated)
         with:
           path: ~/.ccache
-          key: ccache-openwrt-25.12-mediatek-${{ hashFiles('n60-pro.config') }}
+          key: ccache-openwrt-25.12-openclash-mediatek-${{ hashFiles('n60-pro.config') }}
           restore-keys: |
-            ccache-openwrt-25.12-mediatek-
+            ccache-openwrt-25.12-openclash-mediatek-
 
       - name: Setup ccache
         run: |
@@ -74,12 +120,50 @@ jobs:
 
       - name: Load custom configuration
         run: |
-          [ -e files ] && mv files openwrt/files
+          # 2026-12-08 #10 修复（社区版同款）：旧写法 `[ -e files ] && mv files openwrt/files`
+          # 在 openwrt/files 已存在时把 files 整个移进其内，变成 openwrt/files/files/...，
+          # 叠加后镜像里出现 /files/etc/...，99 脚本不在 /etc/uci-defaults/ 下、首次启动不执行。
+          # 改用 cp -a 合并：目标已存在也不嵌套，源目录内容直接并入。
+          mkdir -p openwrt/files
+          [ -e files ] && cp -a files/. openwrt/files/
+          # 门禁：99 脚本必须在正确位置，且不得出现嵌套 files/files，否则直接失败，不出坏固件。
+          test -f openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: 99-n60pro-defaults missing in openwrt/files"; find openwrt/files -maxdepth 3 | head -30; exit 1; }
+          test ! -e openwrt/files/files || { echo "ERROR: nested openwrt/files/files detected"; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：一键 extroot 脚本必须在位且可执行，否则
+          # LuCI 自定义命令里会出现一个点了没反应的空按钮。cp -a 保留权限，
+          # 但浏览器网页上传会丢 +x 位（2026-12-09 run #3 实测：仓库里文件为
+          # 100644，门禁因此拦停编译），所以先在编译机上补权限，再验一次。
+          chmod +x openwrt/files/usr/bin/n60pro-extroot.sh
+          test -x openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: n60pro-extroot.sh missing or not executable in openwrt/files"; ls -l openwrt/files/usr/bin/ 2>&1; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：luci-app-temp-status 须由 diy-part1.sh 从 gSpotx2f
+          # clone 到 openwrt/package/，否则 defconfig 会静默丢弃该行（v2 教训），
+          # 固件缺 CPU 温度显示。clone 失败时 diy-part1 已先报错，这里再验一次。
+          test -f openwrt/package/luci-app-temp-status/Makefile || { echo "ERROR: luci-app-temp-status not cloned (diy-part1 failed?)"; ls openwrt/package/ | grep -i temp; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：升级保留清单必须在位，否则 LuCI 内升级会丢
+          # OpenClash 节点配置（/etc/openclash/ 不在默认保留列表里）。
+          test -f openwrt/files/etc/sysupgrade.conf || { echo "ERROR: sysupgrade.conf missing in openwrt/files"; exit 1; }
+          # 门禁（2026-12-10 v1）：OpenClash 脱敏模板必须在位，否则刷后 LuCI 配置列表里
+          # 没有可复制的模板，须手动上传。
+          test -f openwrt/files/etc/openclash/config/openclash-n60pro-template.yaml || { echo "ERROR: OpenClash template missing in openwrt/files"; exit 1; }
           [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
           chmod +x $DIY_P2_SH
           cd openwrt
           $GITHUB_WORKSPACE/$DIY_P2_SH
+          # 门禁（v3 补丁2, 2026-12-09，社区版同款）：adblock-fast LuCI cron 修法必须打进
+          # overview.js，否则编出带 bug 的固件。diy-part2 已自验，这里再验一次。
+          grep -q 'n60pro-adbf-cron-fix' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast overview.js cron fix missing"; exit 1; }
+          grep -q 'adb.syncCron(pkg.Name, null, schedule)' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast syncCron not using captured schedule"; exit 1; }
+          # 门禁（v3, 2026-12-09，社区版同款）：Mihomo 内核必须由 diy-part2.sh 注入为
+          # openwrt/files/etc/openclash/core/clash_meta 且可执行（v2 教训：
+          # 假选项被静默丢弃，固件无内核）。注入失败时 diy-part2 已先报错，
+          # 这里再验一次，失败即停，不出无内核的坏固件。
+          test -x files/etc/openclash/core/clash_meta || { echo "ERROR: Mihomo core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }
           make defconfig
+          # 门禁（2026-12-09，ccache 根因，社区版同款；25.12 同样适用）：
+          # CONFIG_CCACHE 挂在 if DEVEL 条件下，缺 DEVEL 时 make defconfig 静默丢弃。
+          # 若断言失败即停，不出无缓存的坏构建。
+          grep -q '^CONFIG_CCACHE=y' .config || { echo "ERROR: CONFIG_CCACHE dropped by defconfig (CONFIG_DEVEL missing?)"; exit 1; }
+          grep -q '^CONFIG_CCACHE_DIR=' .config || { echo "ERROR: CONFIG_CCACHE_DIR dropped by defconfig"; exit 1; }
 
       - name: Download package
         id: package
@@ -111,5 +195,21 @@ jobs:
         uses: actions/upload-artifact@v6 # v14: Node 24. NOTE: v5 still ships node20, only v6+ is node24; inputs used here (name/path) are unchanged.
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
         with:
-          name: ImmortalWrt-25.12-N60Pro${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          name: ImmortalWrt-25.12-N60Pro-OpenClash${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin/targets/mediatek/filogic/
+
+      # 记录本次编进的上游提交，供下次定时检查比对。只写一个 sha 文件，不动其他文件。
+      # 此步失败不影响本次构建（continue-on-error）：最坏情况是下次检查多编一次。
+      - name: Record upstream sha
+        if: steps.compile.outputs.status == 'success'
+        continue-on-error: true
+        run: |
+          SHA=$(git -C openwrt rev-parse HEAD)
+          echo "$SHA" > last-built-upstream-sha.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add last-built-upstream-sha.txt
+          git diff --cached --quiet && { echo "sha unchanged, nothing to commit"; exit 0; }
+          git commit -m "记录已编上游：$SHA"
+          git pull --rebase || true
+          git push || echo "WARNING: push of sha file failed (next check will rebuild once)"

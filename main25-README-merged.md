@@ -1,0 +1,104 @@
+# N60 Pro 原库 25.12 版 — ImmortalWrt 25.12
+
+基于官方 ImmortalWrt 源码（openwrt-25.12 分支）的定制固件，面向磊科 N60 Pro（512MB 内存 / 128MB 闪存），有线主路由用途，无线默认关闭。
+
+## 一、固件配置
+
+### 底版
+
+- ImmortalWrt 25.12，内核 6.12，包管理 apk
+- 硬件流量分载内置（无 TurboACC 包：官方 25.12 源没有 luci-app-turboacc；社区版的 TurboACC-MTK 是 padavanonly 专属）
+- 标准 mac80211 无线驱动（已装，默认关闭）
+
+### 默认设置
+
+- LAN：192.168.10.1/24，DHCP 192.168.10.100–249，租期 7 天
+- IPv6：WAN6 DHCPv6 前缀委派，LAN RA + DHCPv6 分 /64
+- 无线：默认关闭（遍历全部 wifi-device 节区；开无线在 LuCI 里启用并设 SSID/密码）
+- root：无密码，首次进 LuCI 后立即设置
+- 时区：Asia/Shanghai（CST-8），NTP 为国内服务器
+- LuCI：Argon 主题，简体中文
+- 每周日 03:00 定时重启（可关）
+
+### 文件说明
+
+- `.github/workflows/build.yml`：GitHub Actions 工作流（手动触发永远编；每周日 03:00 检查上游，有更新才编）
+- `n60-pro.config`：编译配置（目标机型 + 软件包清单，75 个包）
+- `diy-part1.sh`：第三方源（OpenClash dev、luci-app-temp-status clone）
+- `diy-part2.sh`：编译后处理（Rust 编译修复、Mihomo 内核注入、adblock-fast 补丁2、p910nd 菜单移动）
+- `files/etc/uci-defaults/99-n60pro-defaults`：首次启动设置（LAN 10.1、DHCP 30 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
+- `files/usr/bin/n60pro-extroot.sh`：U盘一键扩容 /overlay（extroot）
+- `files/etc/sysupgrade.conf`：升级保留清单（保 /etc/openclash/）
+- `files/etc/openclash/config/openclash-n60pro-template.yaml`：OpenClash 脱敏模板（无节点信息，刷后在 LuCI 配置列表里复制填节点）
+- `last-built-upstream-sha.txt`：上次编进的上游提交（工作流自动写，供定时检查比对）
+
+## 二、功能效果
+
+| 功能 | 插件与效果 |
+|---|---|
+| 代理 | OpenClash 0.48.020（dev）+ Mihomo v1.19.34 内核；fallback 组（BWG 优先、RN 备用，组内 urltest） |
+| 去广告 | adblock-fast（仅 StevenBlack / 1Hosts-Lite / AdAway 三列表） |
+| 远程访问 | WireGuard（luci-proto-wireguard + wireguard-tools） |
+| 动态域名 | DDNS |
+| 限速 | eqos（官方源）；QoSmate 未装（与硬件加速互斥） |
+| 流量统计 | nlbwmon + statistics（collectd 历史曲线） |
+| 上网管控 | banip |
+| ARP 绑定 | arpbind |
+| IPTV | igmpproxy + udpxy（含 LuCI 界面）；igmpproxy 无界面，手写配置 |
+| 端口转发 | UPnP（miniupnpd，实际为 nftables 版） |
+| 唤醒 | WoL |
+| 硬件加速 | 内置 flow offload + BBR |
+| 无线 | 标准驱动 + LuCI；默认关闭 |
+| USB 存储 | block-mount、usb-storage(-uas)、usb2/usb3、ext4/exfat/f2fs/ntfs3/vfat、e2fsprogs、parted、usbutils |
+| USB 打印 | p910nd（服务菜单） |
+| 网页终端 | ttyd |
+| 软件包管理 | package-manager（apk 版） |
+| 自定义命令 | commands（重启 OpenClash / 重启网络 / U盘扩容） |
+| 定时重启 | autoreboot（每周日 03:00） |
+| 断网自愈 | watchcat |
+
+效果说明：
+
+- 去广告只留 adblock-fast（三条轻量列表，合计约 7.8MB 规则；大列表不开，避免 dnsmasq 内存上百 MB）。
+- OpenClash 分流：国内直连、国外走代理；嗅探用模板里的修正版（override-destination: false，微信相关域名跳过）。
+- 硬件流量分载内置，已能跑满千兆；无 TurboACC 包。
+
+## 三、使用方法
+
+### 刷机
+
+产物是 `*-squashfs-sysupgrade.itb`（FIT 格式），用 LuCI 系统内升级刷入；不要用 U-Boot 网页恢复刷 `.itb`。
+
+刷机前备份节点（订阅链接/截图）与 LuCI 备份：旧 PassWall2 配置不会自动迁移到 OpenClash，节点须在 OpenClash 里重导（订阅链接最方便），再套用固件自带的脱敏模板；建议不保留设置。
+
+### 刷后检查
+
+1. 设管理员密码。
+2. 确认无线两个射频均为禁用。
+3. OpenClash 内核在位（/etc/openclash/core/clash_meta，Mihomo v1.19.34），模板在 LuCI 配置列表里。
+4. adblock-fast 已启用（三列表），每周自动更新在 LuCI 里能保存。
+5. DHCP 租期 7 天，IPv6 前缀与 LAN /64 正常。
+6. `df -h /overlay`：未扩容时为内置闪存；插 USB 盘跑一键 extroot 后为 /dev/sda1。
+
+### 注意事项
+
+- 128MB 闪存：OpenClash + Mihomo 内核约 57MB、adblock-fast 规则约 7.8MB，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
+- 每次重新运行都会拉取最新源码和软件包，相当于升级到最新 25.12。
+- 25.12 包管理是 apk（不是 opkg）；`apk update` / `apk add`，软件源在 /etc/apk/repositories.d/。
+
+## 四、配置调整变更历史
+
+### 修订记录
+
+| 时间 | 版本 | 变更内容 |
+|---|---|---|
+| 2026-11-15 13:15 | 构建 #2 | 构建失败（Rust CI LLVM 404，2h1m44s） |
+| 2026-11-15 17:00 | 构建 #3 | 编成（v11 配置，.itb 46,425 KB，SHA256 `86e7d597…`） |
+| 2026-11-15 23:02 | 构建 #4 | 编成（v13 配置，.itb 42,433 KB，3h3m52s） |
+| 2026-11-16 11:04 | 构建 #5 | 编成（v14，仅工作流 action 升版，配置不变；产物 78.4 MB，SHA256 `5be6a05d…`） |
+| 2026-11-19 00:05 | 构建 #5（未重编） | README 按四类口径重写并增加修订记录（本条） |
+| 2026-11-19 08:09 | 构建 #5（未重编） | README 口径调整：删“未包含”与“当前构建”两节，历史记录只留修订记录；README 只说明当前版本 |
+| 2026-12-10 | v1（未编） | 按社区版调整：PassWall2+sing-box 换 OpenClash 0.48.020+Mihomo v1.19.34，AdGuardHome 换 adblock-fast；加 statistics、banip、arpbind、package-manager、commands、autoreboot、p910nd、extroot、模板；删 accesscontrol、luci-app-igmpproxy、turboacc、argon-config 翻译；ccache 加 CONFIG_DEVEL；工作流加每周日 03:00 上游检查与门禁 |
+| 2026-12-11 | v1（未编） | 99 脚本加 swap 自启（/overlay/swapfile 存在时首次启动 swapon 并写 rc.local 持久化；随下次编译生效） |
+| 2026-12-11 | v1 后（待编） | 删 luci-app-attendedsysupgrade（76→75 包；ASU 只编官方原版，误点会刷掉定制，定制更新只走 GitHub 编译） |
+| 2026-12-11 | v1（未编） | DHCP 租期 30 天改 7 天（用户定；99 脚本 + README 同步；随下次编译生效） |

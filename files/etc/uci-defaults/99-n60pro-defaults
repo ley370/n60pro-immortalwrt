@@ -12,7 +12,7 @@
 # always ends with `exit 0`.
 
 # 2026-12-07: default LAN 192.168.10.1/24 (DECIDED 2026-12-07 user: IP改10.1;
-# overrides 2026-11-18 keep-6.1 decision. AP (Xiaomi BE6500) fixed 192.168.10.2 -- not set here.
+# overrides 2026-11-18 keep-6.1 decision.
 # 2026-12-07 21:57 用户反馈：刷 #8 后网关仍是 6.1，未变成 10.1。核查：build.yml 的
 # "Load custom configuration" 步确有 "[ -e files ] && mv files openwrt/files"，本脚本
 # 在镜像里；脚本本身写法也正确。未变成 10.1 最可能的原因：① 刷机时勾了“保留设置”，
@@ -32,8 +32,7 @@ uci -q commit dhcp
 logger -t n60pro-defaults "LAN set to 192.168.10.1/24, DHCP 192.168.10.100-249"
 
 # IPv6（2026-12-07 用户定：需要使用 IPv6，优化）。
-# 组网：光猫桥接、N60 PPPoE 拨号，IPv4 是 CGNAT（100.64/10，无公网），IPv6 是
-# Native 公网。WAN6 用 DHCPv6 向运营商要前缀委派（PD），LAN 用 RA + DHCPv6 分 /64。
+# WAN6 用 DHCPv6 向运营商要前缀委派（PD），LAN 用 RA + DHCPv6 分 /64。
 # 以下全用 uci -q，某行失败静默跳过，不影响脚本 exit 0（见文件头 v4 说明）。
 # 注意：wan6 节区是默认底包建的，若不存在则这几行静默跳过，不报错。
 uci -q set network.wan6.proto='dhcpv6'
@@ -45,7 +44,7 @@ uci -q set dhcp.lan.dhcpv6='server'
 uci -q set dhcp.lan.ra_management='1'
 uci -q commit dhcp
 
-# Disable wireless by default (wired main router; AP is a separate Xiaomi BE6500)
+# Disable wireless by default (wired main router)
 # 遍历全部 wifi-device 节区关掉，不依赖具体节区名（官方 25.12 用开源 mt76 驱动，
 # 节区名随驱动而定；社区版 mtwifi 的 MT7986_1_1/MT7986_1_2 是 padavanonly 专属，
 # 这里不依赖它）。

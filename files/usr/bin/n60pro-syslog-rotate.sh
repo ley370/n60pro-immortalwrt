@@ -11,6 +11,7 @@ LOG=/overlay/system-logs/system.log
 DIR=/overlay/system-logs
 LIMIT_KB=2048
 KEEP_LINES=2000
+CAP_KB=524288
 mkdir -p "$DIR"
 if [ "$(uci -q get system.@system[0].log_file)" != "$LOG" ]; then
   uci -q set system.@system[0].log_file="$LOG"
@@ -27,4 +28,17 @@ if [ "$FORCE" = "1" ] || [ "$SIZE_KB" -gt "$LIMIT_KB" ]; then
   cat /tmp/system.log.tail > "$LOG"
   rm -f /tmp/system.log.tail
 fi
-find "$DIR" -name 'system-2*.log' -mtime +30 -delete 2>/dev/null
+find "$DIR" -name 'system-2*.log*' -mtime +30 -delete 2>/dev/null
+TODAY="$DIR/system-$(date +%Y%m%d).log"
+while [ "$(du -ck "$DIR"/system-2*.log* 2>/dev/null | tail -1 | awk '{print $1}')" -gt "$CAP_KB" ]; do
+  OLDEST=$(ls -tr "$DIR"/system-2*.log* 2>/dev/null | head -1)
+  [ -z "$OLDEST" ] && break
+  [ "$OLDEST" = "$TODAY" ] && break
+  rm -f "$OLDEST"
+done
+# compress previous days (USB lifespan, ~10:1 on text logs)
+for f in "$DIR"/system-2*.log; do
+  [ -f "$f" ] || continue
+  [ "$(basename "$f")" = "system-$(date +%Y%m%d).log" ] && continue
+  gzip -f "$f" 2>/dev/null
+done

@@ -55,7 +55,8 @@
 | 软件包管理 | package-manager（apk 版） |
 | 自定义命令 | commands（重启 OpenClash / 重启网络 / U盘扩容） |
 | 定时重启 | autoreboot（每周日 03:00） |
-| 断网自愈 | watchcat |
+| 断网自愈 | watchcat（ping 223.5.5.5 / 119.29.29.29，6h） |
+| 通用优化 | nlbwmon 缓冲与 sysctl rmem/wmem 上限 10485760；UDP conntrack 超时 30/60；BT 高位端口真实 IP 流防火墙层 return 绕过 Mihomo；adblock-fast 超时 60/30、并行 4、每周四 05:04 更新 |
 
 效果说明：
 
@@ -102,3 +103,5 @@
 | 2026-12-11 | v1（未编） | 99 脚本加 swap 自启（/overlay/swapfile 存在时首次启动 swapon 并写 rc.local 持久化；随下次编译生效） |
 | 2026-12-11 | v1 后（待编） | 删 luci-app-attendedsysupgrade（76→75 包；ASU 只编官方原版，误点会刷掉定制，定制更新只走 GitHub 编译） |
 | 2026-12-11 | v1（未编） | DHCP 租期 30 天改 7 天（用户定；99 脚本 + README 同步；随下次编译生效） |
+| 2026-12-12 | v1 待编 | 通用优化进固件：BT 防冲垮三层（防火墙 return 绕过脚本+watcher、tracker geosite fake-ip-filter、UDP conntrack 超时 30/60）、sysctl rmem/wmem 上限 + nlbwmon 缓冲 10485760、watchcat 改国内双目标、adblock-fast 超时 60/30 并行 4 + 每周四 05:04 更新、OpenClash 模板升 v4 脱敏版；build.yml 加门禁与隐私扫描；均已实机验收（社区版同款），随下次编译生效 |
+| 2026-12-12 | 待编 | 日志三套保留：OpenClash log_size 16384 + 4MB 轮转归档（14 天/2GB 上限）、系统日志环形 512KB + 落盘轮转（30 天）、内核 dmesg 增量归档（30 天/512MB 上限）；归档均带 extroot 守卫，未扩容不写内置闪存；实机验收，随下次编译生效 |

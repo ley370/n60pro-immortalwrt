@@ -150,6 +150,64 @@ logger -t n60pro-defaults "autoreboot preset: every Sunday 03:00"
 # immortalwrt_openclash 二进制源）不适用，已删除。apk 的软件源配置在
 # /etc/apk/repositories.d/，由底包自带，无需本脚本处理。
 
+
+# Generic tuning (2026-12-12, verified live on N60 Pro)
+# watchcat: firmware default pings 8.8.8.8, which loses ~25% from mainland
+# China and risks false reboot after 6h; use domestic DNS anycast instead.
+if [ -f /etc/config/watchcat ]; then
+  uci -q set watchcat.@watchcat[0].pinghosts='223.5.5.5 119.29.29.29'
+  uci -q set watchcat.@watchcat[0].period='6h'
+  uci -q set watchcat.@watchcat[0].mode='ping_reboot'
+  uci -q set watchcat.@watchcat[0].forcedelay='30'
+  uci -q commit watchcat
+  logger -t n60pro-defaults "watchcat preset: 223.5.5.5 119.29.29.29, 6h ping_reboot"
+fi
+# nlbwmon: default netlink buffer 524288 is capped by rmem_max=212992 and
+# dumps fail every minute once conntrack grows; raise both (sysctl side is
+# in files/etc/sysctl.conf, loaded last at boot).
+if [ -f /etc/config/nlbwmon ]; then
+  uci -q set nlbwmon.@nlbwmon[0].netlink_buffer_size='10485760'
+  uci -q commit nlbwmon
+  logger -t n60pro-defaults "nlbwmon preset: netlink_buffer_size 10485760"
+fi
+
+# adblock-fast download tuning (2026-12-12, verified live): default 10s
+# timeouts fail the 2.34 MiB StevenBlack list on slower links.
+if [ -f /etc/config/adblock-fast ]; then
+  uci -q set adblock-fast.config.download_timeout='60'
+  uci -q set adblock-fast.config.download_connect_timeout='30'
+  uci -q set adblock-fast.config.parallel_downloads='4'
+  uci -q commit adblock-fast
+  # Weekly list update, Thu 05:04 (idempotent; do not also enable the LuCI
+  # schedule or the job would run twice).
+  if ! grep -q 'adblock-fast dl' /etc/crontabs/root 2>/dev/null; then
+    echo '4 5 * * 4 /etc/init.d/adblock-fast dl' >> /etc/crontabs/root
+  fi
+  logger -t n60pro-defaults "adblock-fast preset: timeouts 60/30, parallel 4, weekly update Thu 05:04"
+fi
+
+
+# Log persistence (2026-12-12, verified live): bigger ring buffer now;
+# file archiving starts automatically once extroot is mounted (the
+# rotate scripts check /overlay size and exit on internal flash).
+uci -q set system.@system[0].log_size='512'
+uci -q commit system
+grep -q '/usr/bin/n60pro-syslog-rotate.sh' /etc/crontabs/root 2>/dev/null || echo '*/30 * * * * /usr/bin/n60pro-syslog-rotate.sh' >> /etc/crontabs/root
+grep -q '/usr/bin/n60pro-dmesg-archive.sh' /etc/crontabs/root 2>/dev/null || echo '*/10 * * * * /usr/bin/n60pro-dmesg-archive.sh' >> /etc/crontabs/root
+if ! grep -q 'n60pro-dmesg-archive' /etc/rc.local 2>/dev/null; then
+  sed -i '/^exit 0$/i /usr/bin/n60pro-dmesg-archive.sh' /etc/rc.local
+fi
+logger -t n60pro-defaults "log preset: ring 512KB, syslog/dmesg archive cron (extroot only)"
+
+# OpenClash log: watchdog truncates the whole file at log_size (default
+# 1024KB, ~30 min under BT); raise the cap and rotate to extroot at 4MB.
+if [ -f /etc/config/openclash ]; then
+  uci -q set openclash.config.log_size='16384'
+  uci -q commit openclash
+  grep -q '/etc/openclash/custom/log_rotate.sh' /etc/crontabs/root 2>/dev/null || echo '*/5 * * * * /etc/openclash/custom/log_rotate.sh' >> /etc/crontabs/root
+  logger -t n60pro-defaults "openclash log preset: log_size 16384, rotate cron (extroot only)"
+fi
+
 # Swap autostart (2026-12-11, user asked: 99 脚本里加 swap 自启)
 # The 512 MB swapfile lives on the USB extroot (/overlay/swapfile, made by
 # hand 2026-12-10 with dd + mkswap); it only buys time against a Mihomo OOM,

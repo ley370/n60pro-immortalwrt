@@ -9,6 +9,15 @@ LOG_TIP "Start Add Custom Firewall Rules..."
 # Original direction only. set_firewall may run before fw4 rebuilds the
 # chains, or fw4 may rebuild after us, so a short watcher re-inserts
 # missing rules for 60s. Log: /tmp/bt-bypass.log
+bt_count() {
+	c=0
+	for chain in openclash openclash_mangle openclash_mangle_v6; do
+		n=$(nft list chain inet fw4 "$chain" 2>/dev/null | grep -c 'bt-bypass')
+		c=$((c + n))
+	done
+	echo "$c"
+}
+
 add_bypass() {
 	tag="$1"
 	chain="$2"
@@ -26,15 +35,20 @@ insert_all() {
 
 echo "$(date '+%H:%M:%S') called" >> /tmp/bt-bypass.log
 insert_all
-echo "$(date '+%H:%M:%S') after insert count=$(nft list ruleset 2>/dev/null | grep -c 'bt-bypass')" >> /tmp/bt-bypass.log
+echo "$(date '+%H:%M:%S') after insert count=$(bt_count)" >> /tmp/bt-bypass.log
 
+# stale lock guard: a watcher killed with -9 leaves the lock dir behind
+if [ -d /tmp/bt-bypass.lock ]; then
+	lock_age=$(( $(date +%s) - $(date -r /tmp/bt-bypass.lock +%s 2>/dev/null || echo 0) ))
+	[ "$lock_age" -gt 120 ] && rmdir /tmp/bt-bypass.lock 2>/dev/null
+fi
 if mkdir /tmp/bt-bypass.lock 2>/dev/null; then
 	(
 		trap 'rmdir /tmp/bt-bypass.lock' EXIT
 		for i in $(seq 1 12); do
 			sleep 5
 			insert_all
-			echo "$(date '+%H:%M:%S') watcher $i count=$(nft list ruleset 2>/dev/null | grep -c 'bt-bypass')" >> /tmp/bt-bypass.log
+			echo "$(date '+%H:%M:%S') watcher $i count=$(bt_count)" >> /tmp/bt-bypass.log
 		done
 	) >/dev/null 2>&1 < /dev/null &
 fi

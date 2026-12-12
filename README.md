@@ -105,3 +105,9 @@
 | 2026-12-11 | v1（未编） | DHCP 租期 30 天改 7 天（用户定；99 脚本 + README 同步；随下次编译生效） |
 | 2026-12-12 | v1 待编 | 通用优化进固件：BT 防冲垮三层（防火墙 return 绕过脚本+watcher、tracker geosite fake-ip-filter、UDP conntrack 超时 30/60）、sysctl rmem/wmem 上限 + nlbwmon 缓冲 10485760、watchcat 改国内双目标、adblock-fast 超时 60/30 并行 4 + 每周四 05:04 更新、OpenClash 模板升 v4 脱敏版；build.yml 加门禁与隐私扫描；均已实机验收（社区版同款），随下次编译生效 |
 | 2026-12-12 | 待编 | 日志三套保留：OpenClash log_size 16384 + 4MB 轮转归档（14 天/2GB 上限）、系统日志环形 512KB + 落盘轮转（30 天）、内核 dmesg 增量归档（30 天/512MB 上限）；归档均带 extroot 守卫，未扩容不写内置闪存；实机验收，随下次编译生效 |
+| 2026-12-13 | 待编 | CI/脚本优化：make 回退简化、bt-bypass 按链计数、extroot 改 UUID 挂载 |
+| 2026-12-13 | 待编 | OpenClash 模板健康检查放宽：url-test interval 60→300、fallback 60→120；log-level 保持 info（连接日志供验收排障，轮转兜底） |
+| 2026-12-13 | 待编 | sysupgrade.conf 收窄为 OpenClash 四个数据子目录（防内核遮蔽）、模板显式 fake-ip-range6 + nameserver-policy + 微软连通性域名、日志容量口径分开、bt 锁龄检查 |
+| 2026-12-13 | 待编 | 护 U 盘：zram-swap 128MB（优先级 100）+ 日志归档往日文件 gzip 压缩 |
+| 2026-12-13 | 待编 | sysctl 护栏：conntrack_max=65536、tcp time_wait=30、swappiness=10 |
+| 2026-12-13 | 待编 | OpenClash 日志轮转阈值 4MB→1MB、保留尾部 2000→1000 行（LuCI 日志页读不动大文件，日常保持可显示） |

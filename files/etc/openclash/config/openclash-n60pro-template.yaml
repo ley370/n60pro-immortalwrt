@@ -26,6 +26,7 @@ dns:
   ipv6: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: 2001:2::/64
   fake-ip-filter:
     - "geosite:category-public-tracker"
     - "*.lan"
@@ -33,6 +34,8 @@ dns:
     - "time.*.com"
     - "ntp.*.com"
     - "*.ntp.org"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29
@@ -43,6 +46,10 @@ dns:
     - 223.5.5.5
     - 119.29.29.29
     - https://dns.alidns.com/dns-query
+  nameserver-policy:
+    "geosite:cn,private":
+      - 223.5.5.5
+      - 119.29.29.29
   fallback:
     - 8.8.8.8
     - 1.1.1.1
@@ -162,7 +169,7 @@ proxy-groups:
       - "BWG-REALITY-IPV6"
       - "BWG-WS-CDN"
     url: "https://www.gstatic.com/generate_204"
-    interval: 60
+    interval: 300
     tolerance: 200
   - name: "RN"
     type: url-test
@@ -170,7 +177,7 @@ proxy-groups:
       - "RN-REALITY"
       - "RN-CDN"
     url: "https://www.gstatic.com/generate_204"
-    interval: 60
+    interval: 300
     tolerance: 200
   - name: "PROXY"
     type: fallback
@@ -178,7 +185,7 @@ proxy-groups:
       - "BWG"
       - "RN"
     url: "https://www.gstatic.com/generate_204"
-    interval: 60
+    interval: 120
 
 rules:
   # 私有段显式 IP-CIDR 直连（GEOIP,private 实测不匹配，勿用）

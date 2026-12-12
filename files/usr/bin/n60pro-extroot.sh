@@ -124,10 +124,12 @@ log "copy verified: ${SRC_KB}K -> ${DST_KB}K"
 # mounts this same device at /mnt/sda1 (as storage). If that entry stays
 # enabled it wins the race on reboot and the /overlay mount never happens.
 # Disable (do not delete) any entry for this device with a different target.
-for sec in $(uci -q show fstab 2>/dev/null | sed -n "s/^fstab\.@mount\[\([0-9]*\)\]\.device='.*'/\1/p"); do
+for sec in $(uci -q show fstab 2>/dev/null | sed -n "s/^fstab\.@mount\[\([0-9]*\)\]\..*/\1/p" | sort -u); do
   sec_dev="$(uci -q get fstab.@mount[$sec].device 2>/dev/null || true)"
+  sec_uuid="$(uci -q get fstab.@mount[$sec].uuid 2>/dev/null || true)"
+  dev_uuid="$(blkid -s UUID -o value "$DEV" 2>/dev/null || true)"
   sec_tgt="$(uci -q get fstab.@mount[$sec].target 2>/dev/null || true)"
-  if [ "$sec_dev" = "$DEV" ] && [ "$sec_tgt" != "$TARGET" ]; then
+  if { [ "$sec_dev" = "$DEV" ] || { [ -n "$dev_uuid" ] && [ "$sec_uuid" = "$dev_uuid" ]; }; } && [ "$sec_tgt" != "$TARGET" ]; then
     uci -q set fstab.@mount[$sec].enabled='0'
     log "disabled conflicting fstab mount: $sec_dev -> $sec_tgt (kept for /overlay)"
   fi
@@ -139,13 +141,15 @@ uci -q commit fstab 2>/dev/null || true
 if uci -q show fstab 2>/dev/null | grep -q "target='/overlay'"; then
   log "fstab already has an /overlay mount - leaving it alone"
 else
+  UUID="$(blkid -s UUID -o value "$DEV" 2>/dev/null || true)"
+  [ -n "$UUID" ] || die "cannot read UUID of $DEV - fstab NOT changed"
   uci add fstab mount >/dev/null
-  uci set fstab.@mount[-1].device="$DEV"
+  uci set fstab.@mount[-1].uuid="$UUID"
   uci set fstab.@mount[-1].target='/overlay'
   uci set fstab.@mount[-1].fstype='ext4'
   uci set fstab.@mount[-1].enabled='1'
   uci commit fstab
-  log "fstab mount added: $DEV -> /overlay (ext4)"
+  log "fstab mount added: UUID=$UUID ($DEV) -> /overlay (ext4)"
 fi
 uci -q show fstab | grep -A4 "target='/overlay'" || true
 

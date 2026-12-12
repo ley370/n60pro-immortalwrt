@@ -208,6 +208,12 @@ if [ -f /etc/config/openclash ]; then
   logger -t n60pro-defaults "openclash log preset: log_size 16384, rotate cron (extroot only)"
 fi
 
+# zram compressed swap 128MB, priority above USB swapfile (2026-12-13)
+uci -q set system.@system[0].zram_size_mb='128'
+uci -q set system.@system[0].zram_priority='100'
+uci -q commit system
+logger -t n60pro-defaults "zram preset: 128MB priority 100"
+
 # Swap autostart (2026-12-11, user asked: 99 脚本里加 swap 自启)
 # The 512 MB swapfile lives on the USB extroot (/overlay/swapfile, made by
 # hand 2026-12-10 with dd + mkswap); it only buys time against a Mihomo OOM,

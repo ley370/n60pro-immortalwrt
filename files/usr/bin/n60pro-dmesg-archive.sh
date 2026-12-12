@@ -28,10 +28,16 @@ elif [ "$CUR" -lt "$PREV" ]; then
   dmesg >> "$ARCHIVE"
 fi
 echo "$BOOT_ID $CUR" > "$STATE"
-find "$DIR" -name 'kern-2*.log' -mtime +30 -delete 2>/dev/null
-while [ "$(du -sk "$DIR" | awk '{print $1}')" -gt "$CAP_KB" ]; do
-  OLDEST=$(ls -tr "$DIR"/kern-*.log 2>/dev/null | head -1)
+find "$DIR" -name 'kern-2*.log*' -mtime +30 -delete 2>/dev/null
+while [ "$(du -ck "$DIR"/kern-*.log* 2>/dev/null | tail -1 | awk '{print $1}')" -gt "$CAP_KB" ]; do
+  OLDEST=$(ls -tr "$DIR"/kern-*.log* 2>/dev/null | head -1)
   [ -z "$OLDEST" ] && break
   [ "$OLDEST" = "$ARCHIVE" ] && break
   rm -f "$OLDEST"
+done
+# compress previous days (USB lifespan, ~10:1 on text logs)
+for f in "$DIR"/kern-2*.log; do
+  [ -f "$f" ] || continue
+  [ "$(basename "$f")" = "kern-$(date +%Y%m%d).log" ] && continue
+  gzip -f "$f" 2>/dev/null
 done

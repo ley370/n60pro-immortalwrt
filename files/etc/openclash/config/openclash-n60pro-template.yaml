@@ -1,8 +1,8 @@
-# OpenClash 模板（2026-12-10）：由现用配置 openclash-n60pro-no-sniffer.yaml 脱敏得到。
+# OpenClash 模板（2026-12-12 v4）：由现用 v4 配置脱敏得到（BT 按流量形式分流）。
 # 用法：复制一份，按 proxies 段的占位符填好 5 个节点，再到 LuCI → OpenClash → 配置文件管理上传；
 # 不要直接选本文件运行（占位符连不上）。节点信息（地址/UUID/公钥等）已全部去掉，本文件不含任何凭证，可进公开库。
 # 结构要点：顶层 PROXY 为 fallback，按 [BWG, RN] 顺序切（BWG 只要还有活节点就不切 RN）；
-# BWG/RN 组内用 url-test 按延迟选（tolerance 200ms）；内网直连 2 行在规则最前；嗅探已按修好的写法内置。
+# BWG/RN 组内用 url-test 按延迟选（tolerance 200ms）；私有段显式 IP-CIDR 直连；嗅探已按修好的写法内置。
 # 注意：OpenClash 上传校验只看文件前 5000 字节，改本文件时别在 mixed-port/mode 前面加长说明。
 
 mixed-port: 7893
@@ -11,6 +11,9 @@ bind-address: "*"
 mode: rule
 log-level: info
 ipv6: true
+geodata-loader: memconservative
+find-process-mode: "off"
+keep-alive-interval: 15
 unified-delay: true
 tcp-concurrent: true
 external-controller: 127.0.0.1:9090
@@ -19,11 +22,12 @@ secret: ""
 
 dns:
   enable: true
-  listen: 0.0.0.0:53
+  listen: 0.0.0.0:7874
   ipv6: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
+    - "geosite:category-public-tracker"
     - "*.lan"
     - "*.local"
     - "time.*.com"
@@ -177,9 +181,37 @@ proxy-groups:
     interval: 60
 
 rules:
-  # 内网直连：私有地址不在 CN 库里，不加这两行会落到 MATCH,PROXY
-  - GEOIP,private,DIRECT,no-resolve
+  # 私有段显式 IP-CIDR 直连（GEOIP,private 实测不匹配，勿用）
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  # 填节点后，把节点入口 IP/域名各加一行 DIRECT 在这里，避免双重代理
   - GEOSITE,private,DIRECT
-  - GEOIP,CN,DIRECT
+  - DOMAIN,ghfast.top,DIRECT
+  - DST-PORT,123,DIRECT
+  # BT/PT tracker 与 DHT 引导直连（连接频繁，不走节点）
+  - GEOSITE,category-public-tracker,DIRECT
+  - GEOSITE,category-pt,DIRECT
+  - DOMAIN-SUFFIX,openbittorrent.com,DIRECT
+  - DOMAIN-SUFFIX,dht.libtorrent.org,DIRECT
+  - DOMAIN-SUFFIX,dht.transmissionbt.com,DIRECT
+  - DOMAIN-SUFFIX,router.bittorrent.com,DIRECT
+  - DOMAIN-SUFFIX,router.utorrent.com,DIRECT
+  - DOMAIN-SUFFIX,router.bt.ouinet.work,DIRECT
+  - DOMAIN-SUFFIX,dht.aelitis.com,DIRECT
+  # 国内域名与国内 IP 直连（域名规则在前，避免为 IP 规则触发解析）
   - GEOSITE,cn,DIRECT
+  - GEOIP,CN,DIRECT,no-resolve
+  # 海外域名走代理（须在高位端口直连之前）
+  - GEOSITE,geolocation-!cn,PROXY
+  # 纯 IP 的常用服务端口走代理
+  - DST-PORT,80/443/8080/8443/8880/8888/8889,PROXY
+  # BT peer 形态：纯 IP、无域名、随机高位端口直连（不分设备）
+  - DST-PORT,1025-65535,DIRECT
   - MATCH,PROXY

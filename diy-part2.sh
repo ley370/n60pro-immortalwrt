@@ -227,3 +227,29 @@ if [ -e "$OC_PKG/root/usr/share/openclash/ui/zashboard" ]; then
   exit 1
 fi
 echo "diy-part2: Zashboard removed, Metacubexd only"
+
+# Item 9 (2026-12-14 user decision): plugin log page replay. Upstream
+# controller returns FINISHED on page-load probe unless a start script is
+# running, and clears the start log after a watched run, so the LuCI
+# plugin-log tab is always blank afterwards. Remove both guards so the
+# page replays the last start log. Anchor-checked, missing anchor stops.
+python3 - "$OC_PKG" <<'PYEOF'
+import re, sys
+pkg = sys.argv[1]
+path = pkg + '/luasrc/controller/openclash.lua'
+src = open(path, encoding='utf-8').read()
+if 'n60pro-startlog-replay' in src:
+    print('diy-part2: startlog replay already patched, skip')
+else:
+    pat1 = re.compile(r'\t\t-- the log is append-only[^\n]*\n\t\t-- only while[^\n]*\n\t\tif HTTP\.formvalue\("probe"\) == "1" and not \w+\([^)]*\) then\n(?:.*\n)*?\t\tend\n')
+    if len(pat1.findall(src)) != 1:
+        print('diy-part2: ERROR: startlog probe anchor count != 1'); sys.exit(1)
+    src = pat1.sub('\t\t-- n60pro-startlog-replay (2026-12-14): page load replays last start log\n', src)
+    pat2 = re.compile(r'\t-- clear the log once[^\n]*\n\t-- [^\n]*\n\tif patterns and finished[^\n]*then\n(?:.*\n)*?\tend\n')
+    if len(pat2.findall(src)) != 1:
+        print('diy-part2: ERROR: startlog clear anchor count != 1'); sys.exit(1)
+    src = pat2.sub('\t-- n60pro-startlog-replay: keep start log for later page-load replay\n', src)
+    open(path, 'w', encoding='utf-8').write(src)
+    print('diy-part2: patched controller/openclash.lua (startlog replay)')
+PYEOF
+echo "diy-part2: plugin log page replay enabled"

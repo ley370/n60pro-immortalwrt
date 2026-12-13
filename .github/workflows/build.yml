@@ -173,17 +173,17 @@ jobs:
           # overview.js，否则编出带 bug 的固件。diy-part2 已自验，这里再验一次。
           grep -q 'n60pro-adbf-cron-fix' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast overview.js cron fix missing"; exit 1; }
           grep -q 'adb.syncCron(pkg.Name, null, schedule)' feeds/luci/applications/luci-app-adblock-fast/htdocs/luci-static/resources/view/adblock-fast/overview.js || { echo "ERROR: adblock-fast syncCron not using captured schedule"; exit 1; }
-          # 门禁（v3, 2026-12-09，社区版同款）：Mihomo 内核必须由 diy-part2.sh 注入为
-          # openwrt/files/etc/openclash/core/clash_meta 且可执行（v2 教训：
-          # 假选项被静默丢弃，固件无内核）。注入失败时 diy-part2 已先报错，
-          # 这里再验一次，失败即停，不出无内核的坏固件。
-          test -x files/etc/openclash/core/clash_meta || { echo "ERROR: Mihomo core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }
+          # 门禁（2026-12-13 双内核）：Smart 备份内核必须由 diy-part2.sh 注入为
+          # files/etc/openclash/core/clash_smart 且可执行；Meta 内核由原版
+          # INCLUDE_CORE 选项在包编译时下载装入 rootfs，编译后另验（见 Compile 步）。
+          test -x files/etc/openclash/core/clash_smart || { echo "ERROR: Smart core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }
           make defconfig
           # 门禁（2026-12-09，ccache 根因，社区版同款；25.12 同样适用）：
           # CONFIG_CCACHE 挂在 if DEVEL 条件下，缺 DEVEL 时 make defconfig 静默丢弃。
           # 若断言失败即停，不出无缓存的坏构建。
           grep -q '^CONFIG_CCACHE=y' .config || { echo "ERROR: CONFIG_CCACHE dropped by defconfig (CONFIG_DEVEL missing?)"; exit 1; }
           grep -q '^CONFIG_CCACHE_DIR=' .config || { echo "ERROR: CONFIG_CCACHE_DIR dropped by defconfig"; exit 1; }
+          grep -q '^CONFIG_LUCI_APP_OPENCLASH_INCLUDE_CORE=y' .config || { echo "ERROR: INCLUDE_CORE dropped by defconfig (upstream option missing?)"; exit 1; }
 
       - name: Download package
         id: package
@@ -199,6 +199,9 @@ jobs:
           cd openwrt
           echo -e "$(nproc) thread compile"
           make -j$(nproc) || make -j1 V=s
+          # 双内核门禁：rootfs 中 clash_meta（原版选项）与 clash_smart（diy 注入）均须在位可执行
+          for core in clash_meta clash_smart; do ls staging_dir/target-*/root-*/etc/openclash/core/$core >/dev/null 2>&1 || { echo "ERROR: $core missing in rootfs"; exit 1; }; done
+          ls -l staging_dir/target-*/root-*/etc/openclash/core/
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV

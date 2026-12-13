@@ -127,3 +127,12 @@ else
   echo "diy-part2: ERROR: adblock-fast cron fix verification failed"
   exit 1
 fi
+
+# 上游 INCLUDE_CORE 的 Makefile 转义 bug 修复（2026-12-13 run #13 实测）：
+# Build/Compile 里 $$CORE_ARCH 经 package.mk 二次展开被吃成 ORE_ARCH，
+# 下载 URL 变成 clash-ORE_ARCH.tar.gz 404。补一层转义 $$$$ 后恢复。
+OC_MK="feeds/openclash/luci-app-openclash/Makefile"
+if [ -f "$OC_MK" ] && grep -q '\$\$CORE_ARCH' "$OC_MK"; then
+  sed -i 's/\$\$CORE_ARCH/$$$$CORE_ARCH/g' "$OC_MK"
+  echo "diy-part2: patched OpenClash Makefile CORE_ARCH escaping"
+fi

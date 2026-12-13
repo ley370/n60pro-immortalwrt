@@ -43,7 +43,7 @@
 | 限速 | eqos（官方源）；QoSmate 未装（与硬件加速互斥） |
 | 流量统计 | nlbwmon + statistics（collectd 历史曲线） |
 | 上网管控 | banip |
-| ARP 绑定 | arpbind |
+| 固定 IP | DHCP 静态租约 |
 | IPTV | igmpproxy + udpxy（含 LuCI 界面）；igmpproxy 无界面，手写配置 |
 | 端口转发 | UPnP（miniupnpd，实际为 nftables 版） |
 | 唤醒 | WoL |
@@ -112,3 +112,10 @@
 | 2026-12-13 | 待编 | 护 U 盘：zram-swap 128MB（优先级 100）+ 日志归档往日文件 gzip 压缩 |
 | 2026-12-13 | 待编 | sysctl 护栏：conntrack_max=65536、tcp time_wait=30、swappiness=10 |
 | 2026-12-13 | 待编 | OpenClash 日志轮转阈值 4MB→1MB、保留尾部 2000→1000 行（LuCI 日志页读不动大文件，日常保持可显示） |
+
+## 2026-12-13 编译层批次
+
+- 删除 arpbind、软件包管理 GUI（留命令行）、autoreboot（改 cron 周日 03:00，sleep 70 防无 RTC 循环）、ntfs3/f2fs/f2fs-tools。
+- 新增 collectd-mod-conntrack；UPnP/eqos/banip/DDNS 保留编入、出厂默认关。
+- 99 脚本防覆盖守卫（初始化标记）、孤儿配置守卫清理、静态 IP 自检 `/usr/sbin/lan-ip-audit.sh` + 自定义命令。
+- 工作流门禁：defconfig 死行报告、禁入插件硬拦、镜像体积警告/硬拦。

@@ -177,7 +177,16 @@ jobs:
           # files/etc/openclash/core/clash_smart 且可执行；Meta 内核由原版
           # INCLUDE_CORE 选项在包编译时下载装入 rootfs，编译后另验（见 Compile 步）。
           test -x files/etc/openclash/core/clash_smart || { echo "ERROR: Smart core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }
+
+          # Gates (2026-12-13 batch): dead-line report + forbidden packages.
+          cp .config /tmp/n60-input.config
           make defconfig
+
+          echo "--- dead-line report (input =y dropped by defconfig) ---"
+          grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.-]+=y' /tmp/n60-input.config | cut -d= -f1 | while read s; do grep -q "^$s=y" .config || echo "DEAD: $s"; done || true
+          echo "--- forbidden-package gate ---"
+          for p in luci-app-arpbind luci-app-package-manager luci-app-autoreboot kmod-fs-ntfs3 kmod-fs-f2fs f2fs-tools; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p pulled back"; exit 1; fi; done
+          grep -q '^CONFIG_PACKAGE_collectd-mod-conntrack=y' .config || echo "WARNING: collectd-mod-conntrack dropped by defconfig"
           # 门禁（2026-12-09，ccache 根因，社区版同款；25.12 同样适用）：
           # CONFIG_CCACHE 挂在 if DEVEL 条件下，缺 DEVEL 时 make defconfig 静默丢弃。
           # 若断言失败即停，不出无缓存的坏构建。
@@ -199,6 +208,10 @@ jobs:
           cd openwrt
           echo -e "$(nproc) thread compile"
           make -j$(nproc) || make -j1 V=s
+
+          # Volume gate: UBI partition 114.5MB; warn >65MB, hard fail >100MB.
+          IMG=$(ls bin/targets/mediatek/filogic/*sysupgrade* 2>/dev/null | head -1)
+          if [ -n "$IMG" ]; then SZ=$(stat -c%s "$IMG"); echo "sysupgrade size: $SZ bytes"; [ "$SZ" -gt 104857600 ] && { echo "ERROR: image >100MB, UBI/overlay reserve at risk"; exit 1; }; [ "$SZ" -gt 68157440 ] && echo "WARNING: image >65MB, review package growth"; fi
           # 双内核门禁：rootfs 中 clash_meta（原版选项）与 clash_smart（diy 注入）均须在位可执行
           for core in clash_meta clash_smart; do ls staging_dir/target-*/root-*/etc/openclash/core/$core >/dev/null 2>&1 || { echo "ERROR: $core missing in rootfs"; exit 1; }; done
           ls -l staging_dir/target-*/root-*/etc/openclash/core/

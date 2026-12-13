@@ -11,6 +11,36 @@
 # kept and re-run on every boot, overwriting manual changes). The script
 # always ends with `exit 0`.
 
+# === 2026-12-13 batch: migration (always) + factory guard ===
+# Orphan config cleanup, guarded by package absence.
+for _pair in 'arpbind arpbind' 'autoreboot autoreboot'; do
+  set -- $_pair
+  [ ! -f /etc/init.d/$1 ] && rm -f /etc/config/$2
+done
+# Weekly reboot via cron only (autoreboot plugin removed). sleep 70 +
+# touch banner prevents no-RTC time-fallback reboot loops. Idempotent:
+# drop any old autoreboot/sleep-5 lines, keep exactly one sleep-70 line.
+touch /etc/crontabs/root
+sed -i '/#autoreboot_/d; /sleep 5 && touch \/etc\/banner && reboot/d' /etc/crontabs/root
+grep -q 'sleep 70 && touch /etc/banner && reboot' /etc/crontabs/root || \
+  echo '0 3 * * 0 sleep 70 && touch /etc/banner && reboot' >> /etc/crontabs/root
+# Static-IP audit custom command (idempotent).
+if ! uci -q show luci 2>/dev/null | grep -q 'lan-ip-audit.sh'; then
+  uci -q add luci command >/dev/null 2>&1
+  uci -q set luci.@command[-1].name='静态IP自检 (lan-ip-audit)'
+  uci -q set luci.@command[-1].command='/usr/sbin/lan-ip-audit.sh'
+  uci -q set luci.@command[-1].param='0'
+  uci -q set luci.@command[-1].public='0'
+  uci -q commit luci
+fi
+# Factory guard: defaults below run only before first initialization.
+# Keep-settings upgrades preserve the marker (sysupgrade.conf) and all
+# maintenance values; only the migration block above runs.
+if [ -f /etc/.n60pro-initialized ]; then
+  logger -t n60pro-defaults "initialized marker present: migration only, defaults skipped"
+  exit 0
+fi
+
 # 2026-12-07: default LAN 192.168.10.1/24 (DECIDED 2026-12-07 user: IP改10.1;
 # overrides 2026-11-18 keep-6.1 decision.
 # 2026-12-07 21:57 用户反馈：刷 #8 后网关仍是 6.1，未变成 10.1。核查：build.yml 的
@@ -132,19 +162,6 @@ for _cmd in '重启 OpenClash|/etc/init.d/openclash restart' '重启网络|/etc/
   fi
 done
 
-# Weekly scheduled reboot (v3, 2026-12-09, user asked: convenience, 社区版同款)
-# Every Sunday 03:00 (cron "0 3 * * 0"; 03:00 matches the weekly upstream-check
-# time). The autoreboot service is enabled by default (S50autoreboot) and
-# installs the cron from this config on boot. About one minute of downtime;
-# turn it off in LuCI System > Scheduled Reboot if not wanted.
-uci -q set autoreboot.@schedule[0].enabled='1'
-uci -q set autoreboot.@schedule[0].week='0'
-uci -q set autoreboot.@schedule[0].hour='3'
-uci -q set autoreboot.@schedule[0].minute='0'
-uci -q set autoreboot.@schedule[0].day='*'
-uci -q set autoreboot.@schedule[0].month='*'
-uci -q commit autoreboot
-logger -t n60pro-defaults "autoreboot preset: every Sunday 03:00"
 
 # 2026-12-10 v1 注：25.12 用 apk，不装 opkg；社区版的 opkg 段（注释掉
 # immortalwrt_openclash 二进制源）不适用，已删除。apk 的软件源配置在
@@ -239,5 +256,18 @@ if ! grep -q '/overlay/swapfile' /etc/rc.local 2>/dev/null; then
     logger -t n60pro-defaults "rc.local: no exit 0 line, swap autostart NOT added"
   fi
 fi
+
+
+# Default-off services (2026-12-13): compiled in, factory-disabled.
+# Only runs in factory branch; maintenance enablement is never touched.
+uci -q set upnpd.config.enabled='0'; uci -q commit upnpd
+[ -x /etc/init.d/miniupnpd ] && /etc/init.d/miniupnpd disable 2>/dev/null
+uci -q set banip.global.ban_enabled='0'; uci -q commit banip
+[ -x /etc/init.d/banip ] && /etc/init.d/banip disable 2>/dev/null
+uci -q set eqos.config.enabled='0'; uci -q commit eqos
+[ -x /etc/init.d/eqos ] && /etc/init.d/eqos disable 2>/dev/null
+[ -x /etc/init.d/ddns ] && /etc/init.d/ddns disable 2>/dev/null
+touch /etc/.n60pro-initialized
+logger -t n60pro-defaults "factory defaults done, marker set; upnp/banip/eqos/ddns default off"
 
 exit 0

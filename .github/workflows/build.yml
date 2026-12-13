@@ -185,7 +185,7 @@ jobs:
           echo "--- dead-line report (input =y dropped by defconfig) ---"
           grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.-]+=y' /tmp/n60-input.config | cut -d= -f1 | while read s; do grep -q "^$s=y" .config || echo "DEAD: $s"; done || true
           echo "--- forbidden-package gate ---"
-          for p in luci-app-arpbind luci-app-package-manager luci-app-autoreboot kmod-fs-ntfs3 kmod-fs-f2fs f2fs-tools; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p pulled back"; exit 1; fi; done
+          for p in luci-app-arpbind luci-app-package-manager luci-app-opkg luci-app-autoreboot kmod-fs-ntfs3 kmod-fs-f2fs f2fs-tools; do if grep -q "^CONFIG_PACKAGE_$p=y" .config; then echo "ERROR: forbidden package $p pulled back"; grep -E "CONFIG_(DEFAULT|PACKAGE)_$p=" .config || true; exit 1; fi; done
           grep -q '^CONFIG_PACKAGE_collectd-mod-conntrack=y' .config || echo "WARNING: collectd-mod-conntrack dropped by defconfig"
           # 门禁（2026-12-09，ccache 根因，社区版同款；25.12 同样适用）：
           # CONFIG_CCACHE 挂在 if DEVEL 条件下，缺 DEVEL 时 make defconfig 静默丢弃。

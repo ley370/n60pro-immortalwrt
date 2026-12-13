@@ -22,33 +22,31 @@ else
   echo "diy-part2: WARNING: ci-llvm pattern not found in feeds/packages/lang/rust/Makefile"
 fi
 
-# 2026-12-09 v3（用户定方案 A，社区版同款，官方版照搬）：Mihomo 内核编译时注入。
-# v2 的 CONFIG_LUCI_APP_OPENCLASH_INCLUDE_CORE=y 是假选项（上游无此选项，
-# defconfig 静默丢弃，v2 实际未预装内核）。这里直接从 MetaCubeX/mihomo
-# releases 下载钉死版本的 arm64 内核，SHA256 校验后解包进
-# openwrt/files/etc/openclash/core/clash_meta（可执行），随 files/ 一起进
-# squashfs。下载/校验/解包任一步失败即报错停编，不出无内核的坏固件。
-# 版本与校验值（2026-12-09 实测：云端浏览器下载原文件本地 sha256sum 复核一致，
-# 解包后为 ARM aarch64 ELF 静态链接、内含 v1.19.34 字串）：
-#   MIHOMO v1.19.34，mihomo-linux-arm64-v1.19.34.gz，20,684,679 字节
-#   SHA256 daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f
-# 升级内核时改下面两行（版本号 + SHA256），二进制不进 git。
-MIHOMO_VER="1.19.34"
-MIHOMO_SHA256="daaf78a6240a282cdfd75bcbf98fe321f6bd52765cc29e79f344191198f0b50f"
-MIHOMO_GZ="/tmp/mihomo-linux-arm64-v${MIHOMO_VER}.gz"
-MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VER}/mihomo-linux-arm64-v${MIHOMO_VER}.gz"
-echo "diy-part2: downloading Mihomo core v${MIHOMO_VER} ..."
-curl -fsSL -o "${MIHOMO_GZ}" "${MIHOMO_URL}" || { echo "diy-part2: ERROR: Mihomo core download failed (${MIHOMO_URL})"; exit 1; }
-echo "${MIHOMO_SHA256}  ${MIHOMO_GZ}" | sha256sum -c - || { echo "diy-part2: ERROR: Mihomo core SHA256 mismatch"; exit 1; }
-mkdir -p files/etc/openclash/core
-gunzip -c "${MIHOMO_GZ}" > files/etc/openclash/core/clash_meta || { echo "diy-part2: ERROR: Mihomo core gunzip failed"; exit 1; }
-chmod +x files/etc/openclash/core/clash_meta
-if [ ! -x files/etc/openclash/core/clash_meta ] || [ "$(stat -c %s files/etc/openclash/core/clash_meta)" -lt 10000000 ]; then
-  echo "diy-part2: ERROR: clash_meta missing or suspiciously small after unpack"
+# 2026-12-13 双内核（用户定）：Meta 内核走上游原版选项
+# CONFIG_LUCI_APP_OPENCLASH_INCLUDE_CORE=y（vernesong/OpenClash dev 分支
+# Makefile 新增，2026-12-09 时不存在、现已真实存在），编译时下载浮动最新
+# Meta 内核装入 /etc/openclash/core/clash_meta，不再 diy 钉版注入。
+# Smart 内核上游无编译选项，这里 diy 下载注入为离线备份二进制
+# files/etc/openclash/core/clash_smart。注意：OpenClash 插件本身只认
+# clash_meta 一个路径（init.d/openclash 与 openclash_core.sh 均如此，
+# 靠 clash_meta -v 是否含 smart 判型），clash_smart 不会被自动启用；
+# 离线切换 Smart：cp /etc/openclash/core/clash_smart /etc/openclash/core/clash_meta
+# 后在 LuCI 启用 Smart（-v 含 smart，插件不再联网下载）；切回 Meta：
+# rm /etc/openclash/core/clash_meta（删 overlay 副本，露出 squashfs 内
+# 原版 Meta）后关闭 Smart。不钉版本，与 Meta 浮动口径一致。
+SMART_URL="https://raw.githubusercontent.com/vernesong/OpenClash/core/master/smart/clash-linux-arm64.tar.gz"
+SMART_TGZ="/tmp/clash-smart-linux-arm64.tar.gz"
+echo "diy-part2: downloading Smart core (floating latest) ..."
+curl -fsSL --connect-timeout 30 --retry 3 -o "${SMART_TGZ}" "${SMART_URL}" || { echo "diy-part2: ERROR: Smart core download failed (${SMART_URL})"; exit 1; }
+mkdir -p files/etc/openclash/core /tmp/clash-smart-extract
+tar -xzf "${SMART_TGZ}" -C /tmp/clash-smart-extract clash || { echo "diy-part2: ERROR: Smart core untar failed"; exit 1; }
+install -m 0755 /tmp/clash-smart-extract/clash files/etc/openclash/core/clash_smart || { echo "diy-part2: ERROR: Smart core install failed"; exit 1; }
+if [ ! -x files/etc/openclash/core/clash_smart ] || [ "$(stat -c %s files/etc/openclash/core/clash_smart)" -lt 10000000 ]; then
+  echo "diy-part2: ERROR: clash_smart missing or suspiciously small after unpack"
   exit 1
 fi
-echo "diy-part2: Mihomo core v${MIHOMO_VER} injected ($(stat -c %s files/etc/openclash/core/clash_meta) bytes)"
-rm -f "${MIHOMO_GZ}"
+echo "diy-part2: Smart core injected ($(stat -c %s files/etc/openclash/core/clash_smart) bytes)"
+rm -rf "${SMART_TGZ}" /tmp/clash-smart-extract
 
 # 2026-11-18: NAS 菜单并入服务（用户要求；标准版 #5 实测：NAS 下只有硬盘休眠与 p910nd 两项）。
 # hd-idle 与 p910nd 的 menu.d 把入口注册在 admin/nas 下；改到 admin/services 后 NAS 一级菜单自动消失。

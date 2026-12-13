@@ -22,7 +22,7 @@ if [ "$FORCE" = "1" ] || [ "$SIZE_KB" -gt "$LIMIT_KB" ]; then
   cat /tmp/openclash.log.tail > "$LOG"
   rm -f /tmp/openclash.log.tail
 fi
-find "$DIR" -name 'openclash-*.log*' -mtime +14 -delete 2>/dev/null
+find "$DIR" -name 'openclash-*.log*' -mtime +7 -delete 2>/dev/null
 TODAY="$DIR/openclash-$(date +%Y%m%d).log"
 while [ "$(du -sk "$DIR" | awk '{print $1}')" -gt "$CAP_KB" ]; do
   OLDEST=$(ls -tr "$DIR"/openclash-*.log* 2>/dev/null | head -1)

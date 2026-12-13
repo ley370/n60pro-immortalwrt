@@ -115,7 +115,8 @@
 
 ## 2026-12-13 编译层批次
 
-- 删除 arpbind、软件包管理 GUI（留命令行）、autoreboot（改 cron 周日 03:00，sleep 70 防无 RTC 循环）、ntfs3/f2fs/f2fs-tools。
+- 删除 arpbind、autoreboot（改 cron 周日 03:00，sleep 70 防无 RTC 循环）、ntfs3/f2fs/f2fs-tools。
+- luci-app-package-manager 为上游默认包集/luci 集合强制依赖，接受编入；删 GUI 决定因上游强制依赖无法落地。
 - 新增 collectd-mod-conntrack；UPnP/eqos/banip/DDNS 保留编入、出厂默认关。
 - 99 脚本防覆盖守卫（初始化标记）、孤儿配置守卫清理、静态 IP 自检 `/usr/sbin/lan-ip-audit.sh` + 自定义命令。
 - 工作流门禁：defconfig 死行报告、禁入插件硬拦、镜像体积警告/硬拦。

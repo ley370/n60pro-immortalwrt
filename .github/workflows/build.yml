@@ -127,26 +127,38 @@ jobs:
           mkdir -p openwrt/files
           [ -e files ] && cp -a files/. openwrt/files/
           # 门禁：99 脚本必须在正确位置，且不得出现嵌套 files/files，否则直接失败，不出坏固件。
-          test -f openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: 99-n60pro-defaults missing in openwrt/files"; find openwrt/files -maxdepth 3 | head -30; exit 1; }
+          test -f openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: 99-n60pro-defaults-20261214 missing in openwrt/files"; find openwrt/files -maxdepth 3 | head -30; exit 1; }
           test ! -e openwrt/files/files || { echo "ERROR: nested openwrt/files/files detected"; exit 1; }
+          # Gates (2026-12-14 batch): sysctl.d guardrails, route-audit,
+          # extroot script, fstab self-heal in the versioned 99 script.
+          grep -q '^net.netfilter.nf_conntrack_max=65536' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: conntrack_max guardrail missing"; exit 1; }
+          chmod +x openwrt/files/usr/sbin/route-audit.sh openwrt/files/usr/bin/n60pro-extroot.sh
+          test -x openwrt/files/usr/sbin/route-audit.sh || { echo "ERROR: route-audit.sh missing"; exit 1; }
+          test -x openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: n60pro-extroot.sh missing"; exit 1; }
+          grep -q 'n60pro-extroot-selfheal' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: extroot fstab self-heal missing in 99 script"; exit 1; }
+          grep -q 'upper-old-' openwrt/files/usr/bin/n60pro-extroot.sh || { echo "ERROR: extroot archive rework missing"; exit 1; }
+          grep -q 'n60pro-core-match' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: core auto-match missing in 99 script"; exit 1; }
+          grep -q 'anti-ad.net/domains.txt' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: anti-AD list missing in 99 script"; exit 1; }
+          grep -q 'doh-onlydomains.txt' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: Hagezi DoH list missing in 99 script"; exit 1; }
+          grep -q 'canary_domains_mozilla' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: adblock canary missing in 99 script"; exit 1; }
           # Gate (2026-12-12): generic tuning must be in the image.
-          test -f openwrt/files/etc/sysctl.conf || { echo "ERROR: sysctl.conf tuning missing in openwrt/files"; exit 1; }
-          grep -q '^net.netfilter.nf_conntrack_udp_timeout=30' openwrt/files/etc/sysctl.conf || { echo "ERROR: UDP conntrack timeout tuning missing"; exit 1; }
-          grep -q '^net.core.rmem_max=10485760' openwrt/files/etc/sysctl.conf || { echo "ERROR: rmem_max tuning missing"; exit 1; }
-          grep -q '223.5.5.5 119.29.29.29' openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: watchcat domestic targets missing in 99 script"; exit 1; }
-          grep -q 'netlink_buffer_size' openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: nlbwmon buffer preset missing in 99 script"; exit 1; }
+          test -f openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: sysctl.d guardrails missing in openwrt/files"; exit 1; }
+          grep -q '^net.netfilter.nf_conntrack_udp_timeout=30' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: UDP conntrack timeout tuning missing"; exit 1; }
+          grep -q '^net.core.rmem_max=10485760' openwrt/files/etc/sysctl.d/99-n60pro.conf || { echo "ERROR: rmem_max tuning missing"; exit 1; }
+          grep -q '223.5.5.5 119.29.29.29' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: watchcat domestic targets missing in 99 script"; exit 1; }
+          grep -q 'netlink_buffer_size' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: nlbwmon buffer preset missing in 99 script"; exit 1; }
           chmod +x openwrt/files/usr/bin/n60pro-syslog-rotate.sh openwrt/files/usr/bin/n60pro-dmesg-archive.sh
           test -x openwrt/files/usr/bin/n60pro-syslog-rotate.sh || { echo "ERROR: syslog rotate script missing"; exit 1; }
           test -x openwrt/files/usr/bin/n60pro-dmesg-archive.sh || { echo "ERROR: dmesg archive script missing"; exit 1; }
-          grep -q "log_size='512'" openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: system log ring preset missing in 99 script"; exit 1; }
+          grep -q "log_size='512'" openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: system log ring preset missing in 99 script"; exit 1; }
           chmod +x openwrt/files/etc/openclash/custom/log_rotate.sh
           test -x openwrt/files/etc/openclash/custom/log_rotate.sh || { echo "ERROR: openclash log rotate script missing"; exit 1; }
-          grep -q "log_size='16384'" openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: openclash log_size preset missing in 99 script"; exit 1; }
+          grep -q "log_size='16384'" openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: openclash log_size preset missing in 99 script"; exit 1; }
           chmod +x openwrt/files/etc/openclash/custom/openclash_custom_firewall_rules.sh
           test -x openwrt/files/etc/openclash/custom/openclash_custom_firewall_rules.sh || { echo "ERROR: bt-bypass custom firewall script missing"; exit 1; }
           grep -q 'bt-bypass-v6-udp' openwrt/files/etc/openclash/custom/openclash_custom_firewall_rules.sh || { echo "ERROR: bt-bypass rules incomplete"; exit 1; }
           grep -q 'geosite:category-public-tracker' openwrt/files/etc/openclash/config/openclash-n60pro-template.yaml || { echo "ERROR: tracker fake-ip-filter missing in template"; exit 1; }
-          grep -q 'download_timeout' openwrt/files/etc/uci-defaults/99-n60pro-defaults || { echo "ERROR: adblock-fast timeout preset missing in 99 script"; exit 1; }
+          grep -q 'download_timeout' openwrt/files/etc/uci-defaults/99-n60pro-defaults-20261214 || { echo "ERROR: adblock-fast timeout preset missing in 99 script"; exit 1; }
           # Privacy gate: no UUID-shaped credentials in shipped files.
           if grep -R -E '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' openwrt/files/etc/openclash/ >/dev/null 2>&1; then echo "ERROR: UUID-shaped credential found in openclash files"; exit 1; fi
           # 门禁（v3, 2026-12-09，社区版同款）：一键 extroot 脚本必须在位且可执行，否则
@@ -176,7 +188,8 @@ jobs:
           # 门禁（2026-12-13 双内核）：Smart 备份内核必须由 diy-part2.sh 注入为
           # files/etc/openclash/core/clash_smart 且可执行；Meta 内核由原版
           # INCLUDE_CORE 选项在包编译时下载装入 rootfs，编译后另验（见 Compile 步）。
-          test -x files/etc/openclash/core/clash_smart || { echo "ERROR: Smart core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }
+          for core in clash_meta clash_smart clash_meta_meta; do test -x files/etc/openclash/core/$core || { echo "ERROR: $core missing or not executable in openwrt/files/etc/openclash/core"; ls -l files/etc/openclash/core/ 2>&1; exit 1; }; done
+          cmp -s files/etc/openclash/core/clash_meta files/etc/openclash/core/clash_smart || { echo "ERROR: clash_meta is not the Smart build"; exit 1; }
 
           # Gates (2026-12-13 batch): dead-line report + forbidden packages.
           cp .config /tmp/n60-input.config
@@ -213,8 +226,12 @@ jobs:
           IMG=$(ls bin/targets/mediatek/filogic/*sysupgrade* 2>/dev/null | head -1)
           if [ -n "$IMG" ]; then SZ=$(stat -c%s "$IMG"); echo "sysupgrade size: $SZ bytes"; [ "$SZ" -gt 104857600 ] && { echo "ERROR: image >100MB, UBI/overlay reserve at risk"; exit 1; }; [ "$SZ" -gt 68157440 ] && echo "WARNING: image >65MB, review package growth"; fi
           # 双内核门禁：rootfs 中 clash_meta（原版选项）与 clash_smart（diy 注入）均须在位可执行
-          for core in clash_meta clash_smart; do ls staging_dir/target-*/root-*/etc/openclash/core/$core >/dev/null 2>&1 || { echo "ERROR: $core missing in rootfs"; exit 1; }; done
-          ls -l staging_dir/target-*/root-*/etc/openclash/core/
+          for core in clash_meta clash_smart clash_meta_meta; do ls build_dir/target-*/root-*/etc/openclash/core/$core >/dev/null 2>&1 || { echo "ERROR: $core missing in rootfs"; exit 1; }; done
+          ls -l build_dir/target-*/root-*/etc/openclash/core/
+          
+          # Panel gate (2026-12-14): Zashboard must be absent, Metacubexd present.
+          if ls -d build_dir/target-*/root-*/usr/share/openclash/ui/zashboard >/dev/null 2>&1; then echo "ERROR: zashboard UI still in rootfs"; exit 1; fi
+          ls -d build_dir/target-*/root-*/usr/share/openclash/ui/metacubexd >/dev/null 2>&1 || { echo "ERROR: metacubexd UI missing in rootfs"; exit 1; }
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV

@@ -1,7 +1,7 @@
 #!/bin/bash
 # diy-part2.sh - post-config tweaks (runs inside openwrt/ after .config is loaded)
 # Wireless-off + Argon default theme + Chinese UI are set by
-# files/etc/uci-defaults/99-n60pro-defaults on first boot.
+# files/etc/uci-defaults/99-n60pro-defaults-20261214 on first boot.
 #
 # 2026-12-10 v1 官方版按社区版调整（用户定）：Mihomo 注入 + p910nd 菜单移动 +
 # adblock-fast 补丁2 均与社区版相同；mtwifi 补丁不移植（见下）。
@@ -136,3 +136,94 @@ if [ -f "$OC_MK" ] && grep -q '\$\$CORE_ARCH' "$OC_MK"; then
   sed -i 's/\$\$CORE_ARCH/$$$$CORE_ARCH/g' "$OC_MK"
   echo "diy-part2: patched OpenClash Makefile CORE_ARCH escaping"
 fi
+
+# === 2026-12-14 batch: dual-core default Smart + Zashboard removal ===
+# Item 2: firmware default clash_meta must be the Smart build. The plugin
+# only knows the clash_meta path and crash-loops when smart_enable=1 meets
+# a Meta clash_meta (run #20). diy now downloads BOTH cores (floating
+# latest, same URLs the plugin itself uses) and installs:
+#   clash_meta      = Smart (default, matches smart_enable=1)
+#   clash_smart     = Smart (same build, migration auto-match source)
+#   clash_meta_meta = Meta  (offline switch-back: cp clash_meta_meta
+#                            clash_meta + disable Smart in LuCI)
+# files/ overlay is applied after packages in prepare_rootfs, so the
+# files/ clash_meta wins over the INCLUDE_CORE package copy.
+META_URL="https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz"
+META_TGZ="/tmp/clash-meta-linux-arm64.tar.gz"
+echo "diy-part2: downloading Meta core (floating latest) ..."
+curl -fsSL --connect-timeout 30 --retry 3 -o "${META_TGZ}" "${META_URL}" || { echo "diy-part2: ERROR: Meta core download failed (${META_URL})"; exit 1; }
+mkdir -p /tmp/clash-meta-extract
+tar -xzf "${META_TGZ}" -C /tmp/clash-meta-extract clash || { echo "diy-part2: ERROR: Meta core untar failed"; exit 1; }
+install -m 0755 /tmp/clash-meta-extract/clash files/etc/openclash/core/clash_meta_meta || { echo "diy-part2: ERROR: clash_meta_meta install failed"; exit 1; }
+install -m 0755 files/etc/openclash/core/clash_smart files/etc/openclash/core/clash_meta || { echo "diy-part2: ERROR: clash_meta (Smart) install failed"; exit 1; }
+for _core in clash_meta clash_smart clash_meta_meta; do
+  if [ ! -x "files/etc/openclash/core/$_core" ] || [ "$(stat -c %s "files/etc/openclash/core/$_core")" -lt 10000000 ]; then
+    echo "diy-part2: ERROR: $_core missing or suspiciously small"
+    exit 1
+  fi
+done
+if ! cmp -s files/etc/openclash/core/clash_meta files/etc/openclash/core/clash_smart; then
+  echo "diy-part2: ERROR: clash_meta is not the Smart build (cmp clash_smart failed)"
+  exit 1
+fi
+echo "diy-part2: cores installed: clash_meta=Smart, clash_smart=Smart, clash_meta_meta=Meta"
+rm -rf "${META_TGZ}" /tmp/clash-meta-extract
+
+# Item 5 (2026-12-14 user decision): panel simplification, keep only
+# Metacubexd, remove Zashboard UI (~4.34 MiB) and its buttons so no dead
+# link remains. Anchor-checked: any missing anchor stops the build.
+OC_PKG="feeds/openclash/luci-app-openclash"
+if [ ! -d "$OC_PKG/root/usr/share/openclash/ui/zashboard" ] || [ ! -d "$OC_PKG/root/usr/share/openclash/ui/metacubexd" ]; then
+  echo "diy-part2: ERROR: openclash ui dirs not found under $OC_PKG (zashboard/metacubexd)"
+  exit 1
+fi
+rm -rf "$OC_PKG/root/usr/share/openclash/ui/zashboard"
+python3 - "$OC_PKG" <<'PYEOF'
+import re, sys
+pkg = sys.argv[1]
+def patch(path, pairs):
+    src = open(path, encoding='utf-8').read()
+    if 'n60pro-zashboard-removed' in src:
+        print('diy-part2: already patched, skip', path); return
+    for old, new in pairs:
+        if src.count(old) != 1:
+            print('diy-part2: ERROR: anchor count != 1 in %s: %r (%d)' % (path, old[:60], src.count(old)))
+            sys.exit(1)
+        src = src.replace(old, new)
+    open(path, 'w', encoding='utf-8').write(src)
+    print('diy-part2: patched', path)
+# settings.lua: drop the Zashboard DummyValue block
+patch(pkg + '/luasrc/model/cbi/openclash/settings.lua', [(
+    'o = s:taboption("dashboard", DummyValue, "Zashboard", translate("Update Zashboard Version"))\no.template="openclash/switch_dashboard"\no.rawhtml = true\n',
+    '-- n60pro-zashboard-removed (2026-12-14): Zashboard UI not shipped, Metacubexd only\n')])
+# status.htm: drop the _webz button
+src = open(pkg + '/luasrc/view/openclash/status.htm', encoding='utf-8').read()
+m = re.findall(r'.*id="_webz".*\n', src)
+if len(m) != 1:
+    print('diy-part2: ERROR: _webz button anchor count != 1 in status.htm:', len(m)); sys.exit(1)
+src = src.replace(m[0], '<!-- n60pro-zashboard-removed -->\n')
+open(pkg + '/luasrc/view/openclash/status.htm', 'w', encoding='utf-8').write(src)
+print('diy-part2: patched status.htm')
+# status.js: drop webz cache/content/hidden handling, fix fallback panel
+js = pkg + '/root/www/luci-static/resources/openclash/js/status.js'
+src = open(js, encoding='utf-8').read()
+if 'n60pro-zashboard-removed' not in src:
+    for pat in [r".*webz: document\.getElementById\('_webz'\),\n",
+                r".*var webzContent =.*\n.*updates\.push\(\{element: DOMCache\.webz.*\n",
+                r".*if \(!status\.zashboard\) \{\n.*DOMCache\.webz\.classList\.add\('hidden'\);\n.*\}\n"]:
+        m = re.findall(pat, src)
+        if len(m) != 1:
+            print('diy-part2: ERROR: status.js anchor count != 1:', pat[:50], len(m)); sys.exit(1)
+        src = src.replace(m[0], '')
+    if src.count("'/ui/zashboard/#/'") != 2:
+        print('diy-part2: ERROR: status.js zashboard fallback count != 2'); sys.exit(1)
+    src = src.replace("'/ui/zashboard/#/'", "'/ui/metacubexd/#/'")
+    src = '// n60pro-zashboard-removed (2026-12-14)\n' + src
+    open(js, 'w', encoding='utf-8').write(src)
+    print('diy-part2: patched status.js')
+PYEOF
+if [ -e "$OC_PKG/root/usr/share/openclash/ui/zashboard" ]; then
+  echo "diy-part2: ERROR: zashboard UI still present after removal"
+  exit 1
+fi
+echo "diy-part2: Zashboard removed, Metacubexd only"

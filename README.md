@@ -26,7 +26,7 @@
 - `n60-pro.config`：编译配置（目标机型 + 软件包清单，75 个包）
 - `diy-part1.sh`：第三方源（OpenClash dev、luci-app-temp-status clone）
 - `diy-part2.sh`：编译后处理（Rust 编译修复、Smart 备份内核注入（Meta 走原版 INCLUDE_CORE 选项）、adblock-fast 补丁2、p910nd 菜单移动）
-- `files/etc/uci-defaults/99-n60pro-defaults`：首次启动设置（LAN 10.1、DHCP 30 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
+- `files/etc/uci-defaults/99-n60pro-defaults-20261214`：首次启动设置（LAN 10.1、DHCP 30 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
 - `files/usr/bin/n60pro-extroot.sh`：U盘一键扩容 /overlay（extroot）
 - `files/etc/sysupgrade.conf`：升级保留清单（保 /etc/openclash/）
 - `files/etc/openclash/config/openclash-n60pro-template.yaml`：OpenClash 脱敏模板（无节点信息，刷后在 LuCI 配置列表里复制填节点）
@@ -121,3 +121,14 @@
 - 新增 collectd-mod-conntrack；UPnP/eqos/banip/DDNS 保留编入、出厂默认关。
 - 99 脚本防覆盖守卫（初始化标记）、孤儿配置守卫清理、静态 IP 自检 `/usr/sbin/lan-ip-audit.sh` + 自定义命令。
 - 工作流门禁：defconfig 死行报告、禁入插件硬拦、镜像体积警告/硬拦。
+
+## 2026-12-14 批次（8 项，用户批准）
+
+- extroot fstab 自愈（99 迁移块：merged fstab 始终含 /overlay 条目；sda1 有旧 upper 但未挂载时补条目重启一次，标记防循环）。
+- 内核默认 Smart：固件 clash_meta=Smart、clash_smart=Smart、clash_meta_meta=Meta（切回 Meta：cp clash_meta_meta clash_meta 并关 Smart）；迁移块按 smart_enable 自动匹配防 crash loop。
+- 99 脚本版本化文件名 99-n60pro-defaults-20261214（防 extroot whiteout 遮蔽，每批 bump 日期）。
+- sysctl 护栏移 /etc/sysctl.d/99-n60pro.conf（不进保留清单，固件版恒生效；sysctl.conf 同值防旧副本反盖）。
+- 面板只留 Metacubexd，删 Zashboard UI 与按钮（用户拍板，省约 4.34 MiB）。
+- extroot 脚本安全化：只归档 upper/work 到 upper-old-<时间>，保留 swapfile/openclash-logs/system-logs，不再清整盘。
+- adblock-fast 五列表进 factory 模板（StevenBlack/1Hosts-Lite/AdAway/anti-AD/Hagezi-DoH-Bypass，canary 开，强制 DNS 53+853，每周四 05:04，超时 60/30 并行 4）。
+- 新增只读 /usr/sbin/route-audit.sh 路由统一查看 + LuCI 自定义命令。

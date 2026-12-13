@@ -1,5 +1,7 @@
 #!/bin/sh
-# 99-n60pro-defaults - first-boot settings for the N60 Pro custom build
+# 99-n60pro-defaults-20261214 - first-boot settings (versioned name
+# since 2026-12-14: an extroot upper whiteout of the old fixed name hid
+# the new script on run #20, so each batch bumps the date suffix) for the N60 Pro custom build
 # Runs once on first boot, then deletes itself.
 #
 # 2026-12-10 v1 官方版（25.12，apk）：以社区版 99 脚本为底，删 opkg 相关段
@@ -33,6 +35,102 @@ if ! uci -q show luci 2>/dev/null | grep -q 'lan-ip-audit.sh'; then
   uci -q set luci.@command[-1].public='0'
   uci -q commit luci
 fi
+# === 2026-12-14 batch (8 items): migration additions (always) ===
+# route-audit custom command (idempotent, read-only routing view).
+if ! uci -q show luci 2>/dev/null | grep -q 'route-audit.sh'; then
+  uci -q add luci command >/dev/null 2>&1
+  uci -q set luci.@command[-1].name='路由统一查看 (route-audit)'
+  uci -q set luci.@command[-1].command='/usr/sbin/route-audit.sh'
+  uci -q set luci.@command[-1].param='0'
+  uci -q set luci.@command[-1].public='0'
+  uci -q commit luci
+fi
+# extroot custom command (idempotent; also repairs entry lost with old upper).
+if ! uci -q show luci 2>/dev/null | grep -q 'n60pro-extroot.sh'; then
+  uci -q add luci command >/dev/null 2>&1
+  uci -q set luci.@command[-1].name='U盘扩容 /overlay (extroot)'
+  uci -q set luci.@command[-1].command='/usr/bin/n60pro-extroot.sh'
+  uci -q set luci.@command[-1].param='0'
+  uci -q set luci.@command[-1].public='0'
+  uci -q commit luci
+fi
+# BEGIN n60pro-extroot-selfheal
+# extroot fstab self-heal (2026-12-14, run #20 incident): the /overlay mount
+# entry lived only in the internal overlay fstab; a keep-settings upgrade
+# restored the USB upper fstab (no entry) and extroot silently vanished.
+# Heal both ways: (a) overlay already on sda1 -> make sure the merged fstab
+# carries the entry so the next backup takes it along; (b) overlay NOT on
+# sda1 but sda1 holds a previous upper -> add entry and reboot ONCE (guard
+# marker in sysupgrade.conf prevents a reboot loop if the mount still fails).
+_n60_dev="${N60PRO_SELFHEAL_DEV:-/dev/sda1}"
+_n60_marker="${N60PRO_SELFHEAL_MARKER:-/etc/.n60pro-extroot-rebooted}"
+_n60_check="${N60PRO_SELFHEAL_CHECK:-/tmp/n60pro-extroot-check}"
+if [ -b "$_n60_dev" ] || [ -n "${N60PRO_SELFHEAL_TEST:-}" ]; then
+  if [ "$(blkid -s TYPE -o value "$_n60_dev" 2>/dev/null)" = 'ext4' ]; then
+    _n60_ov="$(df /overlay 2>/dev/null | awk 'NR==2 {print $1}')"
+    _n60_has=0
+    uci -q show fstab 2>/dev/null | grep -q "target='/overlay'" && _n60_has=1
+    _n60_add_entry() {
+      _n60_uuid="$(blkid -s UUID -o value "$_n60_dev" 2>/dev/null)"
+      [ -n "$_n60_uuid" ] || return 1
+      uci -q add fstab mount >/dev/null 2>&1
+      uci -q set fstab.@mount[-1].uuid="$_n60_uuid"
+      uci -q set fstab.@mount[-1].target='/overlay'
+      uci -q set fstab.@mount[-1].fstype='ext4'
+      uci -q set fstab.@mount[-1].enabled='1'
+      uci -q commit fstab
+      logger -t n60pro-defaults "extroot self-heal: fstab /overlay entry added (UUID=$_n60_uuid)"
+    }
+    if [ "$_n60_ov" = "$_n60_dev" ]; then
+      [ "$_n60_has" = '1' ] || _n60_add_entry
+      rm -f "$_n60_marker"
+    else
+      _n60_is_overlay=0
+      mkdir -p "$_n60_check"
+      if mount -t ext4 -o ro "$_n60_dev" "$_n60_check" 2>/dev/null; then
+        [ -f "$_n60_check/upper/etc/config/network" ] && _n60_is_overlay=1
+        umount "$_n60_check" 2>/dev/null
+      fi
+      if [ "$_n60_is_overlay" = '1' ]; then
+        [ "$_n60_has" = '1' ] || _n60_add_entry
+        if [ ! -f "$_n60_marker" ]; then
+          touch "$_n60_marker"
+          logger -t n60pro-defaults "extroot self-heal: sda1 holds previous overlay but /overlay is $_n60_ov; rebooting once to remount extroot"
+          sync
+          reboot
+        else
+          logger -t n60pro-defaults "extroot self-heal: mount still failing after one reboot, NOT rebooting again (check fstab/sda1 manually)"
+        fi
+      fi
+    fi
+  fi
+fi
+# END n60pro-extroot-selfheal
+
+# BEGIN n60pro-core-match
+# Core/smart_enable auto-match (2026-12-14, run #20 incident): firmware now
+# ships clash_meta=Smart + clash_smart + clash_meta_meta, but a kept overlay
+# may still shadow clash_meta with a Meta build while smart_enable=1, which
+# makes the plugin crash-loop. If Smart is enabled and clash_meta is not a
+# Smart build, copy clash_smart over it before OpenClash starts.
+_n60_core_dir="${N60PRO_CORE_DIR:-/etc/openclash/core}"
+if [ "$(uci -q get openclash.config.smart_enable 2>/dev/null)" = '1' ] && [ -x "$_n60_core_dir/clash_smart" ]; then
+  if ! "$_n60_core_dir/clash_meta" -v 2>/dev/null | grep -qi 'smart'; then
+    cp "$_n60_core_dir/clash_smart" "$_n60_core_dir/clash_meta.new" && \
+    chmod +x "$_n60_core_dir/clash_meta.new" && \
+    mv "$_n60_core_dir/clash_meta.new" "$_n60_core_dir/clash_meta" && \
+    logger -t n60pro-defaults "core auto-match: smart_enable=1 but clash_meta was not Smart; clash_smart copied over clash_meta"
+  fi
+fi
+# Panel simplification (2026-12-14 user decision): Zashboard removed from
+# firmware, only Metacubexd ships; repoint a kept default_dashboard.
+if [ "$(uci -q get openclash.config.default_dashboard 2>/dev/null)" = 'zashboard' ]; then
+  uci -q set openclash.config.default_dashboard='metacubexd'
+  uci -q commit openclash
+  logger -t n60pro-defaults "default_dashboard repointed zashboard -> metacubexd (Zashboard removed)"
+fi
+# END n60pro-core-match
+
 # Factory guard: defaults below run only before first initialization.
 # Keep-settings upgrades preserve the marker (sysupgrade.conf) and all
 # maintenance values; only the migration block above runs.
@@ -124,6 +222,37 @@ done
 uci -q set adblock-fast.config.enabled='1'
 uci -q commit adblock-fast
 logger -t n60pro-defaults "adblock-fast enabled (StevenBlack + 1Hosts-Lite + AdAway)"
+# adblock-fast five-list preset (2026-12-14 user decision, live-verified
+# 2026-12-13: 150,908 domains, DNS acceptance passed): add anti-AD and the
+# Hagezi DoH-bypass list on top of the three light lists above, enable the
+# Mozilla/iCloud canary domains, force DNS 53+853. Idempotent by URL: a
+# list already present (by url) is only enabled, never duplicated.
+for _pair in 'anti-AD|https://anti-ad.net/domains.txt' 'Hagezi-DoH-Bypass|https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-onlydomains.txt'; do
+  _lname="${_pair%%|*}"; _lurl="${_pair#*|}"; _found=0; _i=0
+  while [ $_i -lt 64 ]; do
+    _u=$(uci -q get adblock-fast.@file_url[$_i].url 2>/dev/null)
+    [ -z "$_u" ] && break
+    if [ "$_u" = "$_lurl" ]; then
+      uci -q set adblock-fast.@file_url[$_i].enabled='1'; _found=1; break
+    fi
+    _i=$(( _i + 1 ))
+  done
+  if [ "$_found" = '0' ]; then
+    uci -q add adblock-fast file_url >/dev/null 2>&1
+    uci -q set adblock-fast.@file_url[-1].name="$_lname"
+    uci -q set adblock-fast.@file_url[-1].url="$_lurl"
+    uci -q set adblock-fast.@file_url[-1].action='block'
+    uci -q set adblock-fast.@file_url[-1].enabled='1'
+  fi
+done
+uci -q set adblock-fast.config.canary_domains_mozilla='1'
+uci -q set adblock-fast.config.canary_domains_icloud='1'
+uci -q set adblock-fast.config.force_dns='1'
+uci -q delete adblock-fast.config.force_dns_port
+uci -q add_list adblock-fast.config.force_dns_port='53'
+uci -q add_list adblock-fast.config.force_dns_port='853'
+uci -q commit adblock-fast
+logger -t n60pro-defaults "adblock-fast five lists (StevenBlack + 1Hosts-Lite + AdAway + anti-AD + Hagezi-DoH-Bypass), canary on, force DNS 53+853"
 
 # One-click extroot in LuCI Custom Commands (v3, 2026-12-09, user asked, 社区版同款)
 # The script itself lives at /usr/bin/n60pro-extroot.sh (files/usr/bin/ in the

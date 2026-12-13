@@ -25,7 +25,7 @@
 - `.github/workflows/build.yml`：GitHub Actions 工作流（手动触发永远编；每周日 03:00 检查上游，有更新才编）
 - `n60-pro.config`：编译配置（目标机型 + 软件包清单，75 个包）
 - `diy-part1.sh`：第三方源（OpenClash dev、luci-app-temp-status clone）
-- `diy-part2.sh`：编译后处理（Rust 编译修复、Mihomo 内核注入、adblock-fast 补丁2、p910nd 菜单移动）
+- `diy-part2.sh`：编译后处理（Rust 编译修复、Smart 备份内核注入（Meta 走原版 INCLUDE_CORE 选项）、adblock-fast 补丁2、p910nd 菜单移动）
 - `files/etc/uci-defaults/99-n60pro-defaults`：首次启动设置（LAN 10.1、DHCP 30 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
 - `files/usr/bin/n60pro-extroot.sh`：U盘一键扩容 /overlay（extroot）
 - `files/etc/sysupgrade.conf`：升级保留清单（保 /etc/openclash/）
@@ -36,7 +36,7 @@
 
 | 功能 | 插件与效果 |
 |---|---|
-| 代理 | OpenClash 0.48.020（dev）+ Mihomo v1.19.34 内核；fallback 组（BWG 优先、RN 备用，组内 urltest） |
+| 代理 | OpenClash 0.48.020（dev）+ Mihomo 双核（Meta 日常 / Smart 离线备份）；fallback 组（BWG 优先、RN 备用，组内 urltest） |
 | 去广告 | adblock-fast（仅 StevenBlack / 1Hosts-Lite / AdAway 三列表） |
 | 远程访问 | WireGuard（luci-proto-wireguard + wireguard-tools） |
 | 动态域名 | DDNS |
@@ -76,14 +76,14 @@
 
 1. 设管理员密码。
 2. 确认无线两个射频均为禁用。
-3. OpenClash 内核在位（/etc/openclash/core/clash_meta，Mihomo v1.19.34），模板在 LuCI 配置列表里。
+3. OpenClash 双核在位（/etc/openclash/core/clash_meta 为 Meta、clash_smart 为 Smart 备份），模板在 LuCI 配置列表里。
 4. adblock-fast 已启用（三列表），每周自动更新在 LuCI 里能保存。
 5. DHCP 租期 7 天，IPv6 前缀与 LAN /64 正常。
 6. `df -h /overlay`：未扩容时为内置闪存；插 USB 盘跑一键 extroot 后为 /dev/sda1。
 
 ### 注意事项
 
-- 128MB 闪存：OpenClash + Mihomo 内核约 57MB、adblock-fast 规则约 7.8MB，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
+- 128MB 闪存：OpenClash + Mihomo 双核约 56MB、adblock-fast 规则约 7.8MB，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
 - 每次重新运行都会拉取最新源码和软件包，相当于升级到最新 25.12。
 - 25.12 包管理是 apk（不是 opkg）；`apk update` / `apk add`，软件源在 /etc/apk/repositories.d/。
 
@@ -108,6 +108,7 @@
 | 2026-12-13 | 待编 | CI/脚本优化：make 回退简化、bt-bypass 按链计数、extroot 改 UUID 挂载 |
 | 2026-12-13 | 待编 | OpenClash 模板健康检查放宽：url-test interval 60→300、fallback 60→120；log-level 保持 info（连接日志供验收排障，轮转兜底） |
 | 2026-12-13 | 待编 | sysupgrade.conf 收窄为 OpenClash 四个数据子目录（防内核遮蔽）、模板显式 fake-ip-range6 + nameserver-policy + 微软连通性域名、日志容量口径分开、bt 锁龄检查 |
+| 2026-12-13 | 待编 | 双内核编入（社区版同款）：Meta 改走上游原版 INCLUDE_CORE 选项浮动最新，Smart diy 注入离线备份 clash_smart；切 Smart：cp clash_smart clash_meta 后 LuCI 启用，切回：rm clash_meta 露出固件内 Meta |
 | 2026-12-13 | 待编 | 护 U 盘：zram-swap 128MB（优先级 100）+ 日志归档往日文件 gzip 压缩 |
 | 2026-12-13 | 待编 | sysctl 护栏：conntrack_max=65536、tcp time_wait=30、swappiness=10 |
 | 2026-12-13 | 待编 | OpenClash 日志轮转阈值 4MB→1MB、保留尾部 2000→1000 行（LuCI 日志页读不动大文件，日常保持可显示） |

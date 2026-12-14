@@ -1,7 +1,7 @@
 #!/bin/sh
 # lan-ip-audit.sh - static IP four-source audit (2026-12-13)
 # Sources: UCI dhcp @host[] (SSoT) / /tmp/dhcp.leases / ARP neigh / DNS .lan
-# Exit: 0 all OK, 1 only WARN, 2 any ERR. Pure ash+awk, no deps.
+# Exit: 0 OK or only WARN, 2 any ERR (WARN must not look like failure in LuCI).
 LEASES=/tmp/dhcp.leases
 TMPD=$(mktemp -d /tmp/lan-ip-audit.XXXXXX) || exit 2
 trap 'rm -rf "$TMPD"' EXIT
@@ -49,7 +49,7 @@ while read -r name mac ip; do
   fi
   case "$status" in
     ERR_*) worst=2 ;;
-    WARN_*) [ "$worst" -lt 1 ] && worst=1 ;;
+    WARN_*) : ;;
   esac
   printf '%-16s %-15s %-17s %-22s %s\n' "$name" "$ip" "$mac" "$detail" "$status"
 done < "$TMPD/hosts"
@@ -57,5 +57,5 @@ echo "--- static-segment strays (.2-.99 in ARP, not in UCI) ---"
 strays=$(awk '{print $3}' "$TMPD/hosts" > "$TMPD/known"; awk -v known="$TMPD/known" '
 BEGIN{while((getline l<known)>0) k[l]=1}
 { split($1,a,"."); m=""; for(i=1;i<=NF;i++) if($i=="lladdr") m=tolower($(i+1)); if (a[4]>=2 && a[4]<=99 && !($1 in k) && $NF!="FAILED") print $1, m, $NF }' "$TMPD/neigh")
-if [ -n "$strays" ]; then echo "$strays"; [ "$worst" -lt 1 ] && worst=1; else echo "none"; fi
+if [ -n "$strays" ]; then echo "$strays"; else echo "none"; fi
 exit $worst

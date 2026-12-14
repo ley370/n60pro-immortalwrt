@@ -18,17 +18,17 @@
 - root：无密码，首次进 LuCI 后立即设置
 - 时区：Asia/Shanghai（CST-8），NTP 为国内服务器
 - LuCI：Argon 主题，简体中文
-- 每周日 03:00 定时重启（可关）
+- 每周日 03:00 cron 定时重启（autoreboot 插件已删，sleep 70 防无 RTC 循环）
 
 ### 文件说明
 
 - `.github/workflows/build.yml`：GitHub Actions 工作流（手动触发永远编；每周日 03:00 检查上游，有更新才编）
-- `n60-pro.config`：编译配置（目标机型 + 软件包清单，75 个包）
+- `n60-pro.config`：编译配置（目标机型 + 软件包清单，config 显式 74 个包）
 - `diy-part1.sh`：第三方源（OpenClash dev、luci-app-temp-status clone）
-- `diy-part2.sh`：编译后处理（Rust 编译修复、Smart 备份内核注入（Meta 走原版 INCLUDE_CORE 选项）、adblock-fast 补丁2、p910nd 菜单移动）
-- `files/etc/uci-defaults/99-n60pro-defaults-20261214`：首次启动设置（LAN 10.1、DHCP 30 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
+- `diy-part2.sh`：编译后处理（Rust 编译修复、双核注入：默认 Smart（clash_meta/clash_smart），Meta 备份 clash_meta_meta、adblock-fast 补丁2、p910nd 菜单移动）
+- `files/etc/uci-defaults/99-n60pro-defaults-20261214`：首次启动设置（LAN 10.1、DHCP 租期 7 天、IPv6、关无线、Argon、中文、时区、adblock-fast、自定义命令、定时重启）
 - `files/usr/bin/n60pro-extroot.sh`：U盘一键扩容 /overlay（extroot）
-- `files/etc/sysupgrade.conf`：升级保留清单（保 /etc/openclash/）
+- `files/etc/sysupgrade.conf`：升级保留清单（只保 OpenClash 四个数据子目录，防内核被旧副本遮蔽）
 - `files/etc/openclash/config/openclash-n60pro-template.yaml`：OpenClash 脱敏模板（无节点信息，刷后在 LuCI 配置列表里复制填节点）
 - `last-built-upstream-sha.txt`：上次编进的上游提交（工作流自动写，供定时检查比对）
 
@@ -36,8 +36,8 @@
 
 | 功能 | 插件与效果 |
 |---|---|
-| 代理 | OpenClash 0.48.020（dev）+ Mihomo 双核（Meta 日常 / Smart 离线备份）；fallback 组（BWG 优先、RN 备用，组内 urltest） |
-| 去广告 | adblock-fast（仅 StevenBlack / 1Hosts-Lite / AdAway 三列表） |
+| 代理 | OpenClash dev 分支（run #17 manifest 实测 0.48.022）+ Mihomo 双核（默认 Smart，Meta 备份 clash_meta_meta）；fallback 组（组内 urltest） |
+| 去广告 | adblock-fast 五列表（StevenBlack / 1Hosts-Lite / AdAway / anti-AD / Hagezi-DoH-Bypass） |
 | 远程访问 | WireGuard（luci-proto-wireguard + wireguard-tools） |
 | 动态域名 | DDNS |
 | 限速 | eqos（官方源）；QoSmate 未装（与硬件加速互斥） |
@@ -54,13 +54,13 @@
 | 网页终端 | ttyd |
 | 软件包管理 | package-manager（apk 版） |
 | 自定义命令 | commands（重启 OpenClash / 重启网络 / U盘扩容） |
-| 定时重启 | autoreboot（每周日 03:00） |
+| 定时重启 | cron 每周日 03:00（sleep 70） |
 | 断网自愈 | watchcat（ping 223.5.5.5 / 119.29.29.29，6h） |
 | 通用优化 | nlbwmon 缓冲与 sysctl rmem/wmem 上限 10485760；UDP conntrack 超时 30/60；BT 高位端口真实 IP 流防火墙层 return 绕过 Mihomo；adblock-fast 超时 60/30、并行 4、每周四 05:04 更新 |
 
 效果说明：
 
-- 去广告只留 adblock-fast（三条轻量列表，合计约 7.8MB 规则；大列表不开，避免 dnsmasq 内存上百 MB）。
+- 去广告只留 adblock-fast 五列表（canary 开，强制 DNS 53+853，每周四 05:04 更新）。
 - OpenClash 分流：国内直连、国外走代理；嗅探用模板里的修正版（override-destination: false，微信相关域名跳过）。
 - 硬件流量分载内置，已能跑满千兆；无 TurboACC 包。
 
@@ -76,14 +76,14 @@
 
 1. 设管理员密码。
 2. 确认无线两个射频均为禁用。
-3. OpenClash 双核在位（/etc/openclash/core/clash_meta 为 Meta、clash_smart 为 Smart 备份），模板在 LuCI 配置列表里。
-4. adblock-fast 已启用（三列表），每周自动更新在 LuCI 里能保存。
+3. OpenClash 双核在位（clash_meta/clash_smart 为 Smart 默认、clash_meta_meta 为 Meta 备份），面板只剩 Metacubexd，模板在 LuCI 配置列表里。
+4. adblock-fast 已启用（五列表），每周自动更新在 LuCI 里能保存。
 5. DHCP 租期 7 天，IPv6 前缀与 LAN /64 正常。
 6. `df -h /overlay`：未扩容时为内置闪存；插 USB 盘跑一键 extroot 后为 /dev/sda1。
 
 ### 注意事项
 
-- 128MB 闪存：OpenClash + Mihomo 双核约 56MB、adblock-fast 规则约 7.8MB，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
+- 128MB 闪存：run #17 .itb 53,756,185 B，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
 - 每次重新运行都会拉取最新源码和软件包，相当于升级到最新 25.12。
 - 25.12 包管理是 apk（不是 opkg）；`apk update` / `apk add`，软件源在 /etc/apk/repositories.d/。
 
@@ -146,3 +146,7 @@ df -h /tmp; du -sh /overlay/upper/etc/openclash/* 2>/dev/null | sort -h | tail -
 - LuCI 刷写无反应且未重启时，查 `logread | grep upgrade` 是否停在 Saving config files；清理后可用 SSH `sysupgrade -v /tmp/firmware.bin` 带日志重刷。
 - 刷后验收：extroot 挂载、内核版本、enable/config_path、面板、插件日志页、route-audit、bt-bypass 规则计数。
 - 刷后查内部 overlay（/mnt/ubi0_2）占用：配置备份先恢复进内部 overlay 再挂 extroot，sysupgrade.tgz 与 Geo/core 副本会残留写满内部 overlay（run #22 实测 99%），迁移块已自动清理，仍建议刷后 `df -h /mnt/ubi0_2` 确认。
+
+## 2026-12-14 README 口径修正
+
+- 前半部分现行口径与 config/99 脚本/run #17 manifest 对齐：74 包、adblock-fast 五列表、OpenClash dev（0.48.022 实测）、默认 Smart/Meta 备份、cron 定时重启、DHCP 7 天、sysupgrade 只保四子目录。历史修订记录行保留原样。

@@ -43,7 +43,12 @@ fi
 # firmware provides current copies. Idempotent, safe when absent.
 for _n60_res in \
   /overlay/upper/usr/share/openclash/ui/zashboard \
-  /overlay/upper/etc/openclash/core/meta-backup; do
+  /overlay/upper/etc/openclash/core/meta-backup \
+  /mnt/ubi0_2/upper/sysupgrade.tgz \
+  /mnt/ubi0_2/upper/etc/openclash/core \
+  /mnt/ubi0_2/upper/etc/openclash/GeoIP.dat \
+  /mnt/ubi0_2/upper/etc/openclash/GeoSite.dat \
+  /mnt/ubi0_2/upper/etc/openclash/ASN.mmdb; do
   if [ -e "$_n60_res" ]; then
     rm -rf "$_n60_res"
     logger -t n60pro-defaults "upper residual removed: $_n60_res"

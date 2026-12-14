@@ -36,7 +36,7 @@
 
 | 功能 | 插件与效果 |
 |---|---|
-| 代理 | OpenClash dev 分支（run #17 manifest 实测 0.48.022）+ Mihomo 双核（默认 Smart，Meta 备份 clash_meta_meta）；fallback 组（组内 urltest） |
+| 代理 | OpenClash dev 分支（manifest 实测 0.48.022）+ Mihomo 双核（默认 Smart，Meta 备份 clash_meta_meta）；fallback 组（组内 urltest） |
 | 去广告 | adblock-fast 五列表（StevenBlack / 1Hosts-Lite / AdAway / anti-AD / Hagezi-DoH-Bypass） |
 | 远程访问 | WireGuard（luci-proto-wireguard + wireguard-tools） |
 | 动态域名 | DDNS |
@@ -83,7 +83,7 @@
 
 ### 注意事项
 
-- 128MB 闪存：run #17 .itb 53,756,185 B，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
+- 128MB 闪存：.itb 约 53.8 MB，/overlay 余量有限；空间紧张时插 USB 3.0 U 盘扩容 /overlay（USB 驱动已编进固件，LuCI 自定义命令一键扩容）。
 - 每次重新运行都会拉取最新源码和软件包，相当于升级到最新 25.12。
 - 25.12 包管理是 apk（不是 opkg）；`apk update` / `apk add`，软件源在 /etc/apk/repositories.d/。
 
@@ -93,25 +93,19 @@
 
 | 时间 | 版本 | 变更内容 |
 |---|---|---|
-| 2026-11-15 13:15 | 构建 #2 | 构建失败（Rust CI LLVM 404，2h1m44s） |
-| 2026-11-15 17:00 | 构建 #3 | 编成（v11 配置，.itb 46,425 KB，SHA256 `86e7d597…`） |
-| 2026-11-15 23:02 | 构建 #4 | 编成（v13 配置，.itb 42,433 KB，3h3m52s） |
-| 2026-11-16 11:04 | 构建 #5 | 编成（v14，仅工作流 action 升版，配置不变；产物 78.4 MB，SHA256 `5be6a05d…`） |
-| 2026-11-19 00:05 | 构建 #5（未重编） | README 按四类口径重写并增加修订记录（本条） |
-| 2026-11-19 08:09 | 构建 #5（未重编） | README 口径调整：删“未包含”与“当前构建”两节，历史记录只留修订记录；README 只说明当前版本 |
-| 2026-12-10 | v1（未编） | 按社区版调整：PassWall2+sing-box 换 OpenClash 0.48.020+Mihomo v1.19.34，AdGuardHome 换 adblock-fast；加 statistics、banip、arpbind、package-manager、commands、autoreboot、p910nd、extroot、模板；删 accesscontrol、luci-app-igmpproxy、turboacc、argon-config 翻译；ccache 加 CONFIG_DEVEL；工作流加每周日 03:00 上游检查与门禁 |
-| 2026-12-11 | v1（未编） | 99 脚本加 swap 自启（/overlay/swapfile 存在时首次启动 swapon 并写 rc.local 持久化；随下次编译生效） |
-| 2026-12-11 | v1 后（待编） | 删 luci-app-attendedsysupgrade（76→75 包；ASU 只编官方原版，误点会刷掉定制，定制更新只走 GitHub 编译） |
-| 2026-12-11 | v1（未编） | DHCP 租期 30 天改 7 天（用户定；99 脚本 + README 同步；随下次编译生效） |
-| 2026-12-12 | v1 待编 | 通用优化进固件：BT 防冲垮三层（防火墙 return 绕过脚本+watcher、tracker geosite fake-ip-filter、UDP conntrack 超时 30/60）、sysctl rmem/wmem 上限 + nlbwmon 缓冲 10485760、watchcat 改国内双目标、adblock-fast 超时 60/30 并行 4 + 每周四 05:04 更新、OpenClash 模板升 v4 脱敏版；build.yml 加门禁与隐私扫描；均已实机验收（社区版同款），随下次编译生效 |
-| 2026-12-12 | 待编 | 日志三套保留：OpenClash log_size 16384 + 4MB 轮转归档（14 天/2GB 上限）、系统日志环形 512KB + 落盘轮转（30 天）、内核 dmesg 增量归档（30 天/512MB 上限）；归档均带 extroot 守卫，未扩容不写内置闪存；实机验收，随下次编译生效 |
-| 2026-12-13 | 待编 | CI/脚本优化：make 回退简化、bt-bypass 按链计数、extroot 改 UUID 挂载 |
-| 2026-12-13 | 待编 | OpenClash 模板健康检查放宽：url-test interval 60→300、fallback 60→120；log-level 保持 info（连接日志供验收排障，轮转兜底） |
-| 2026-12-13 | 待编 | sysupgrade.conf 收窄为 OpenClash 四个数据子目录（防内核遮蔽）、模板显式 fake-ip-range6 + nameserver-policy + 微软连通性域名、日志容量口径分开、bt 锁龄检查 |
-| 2026-12-13 | 待编 | 双内核编入（社区版同款）：Meta 改走上游原版 INCLUDE_CORE 选项浮动最新，Smart diy 注入离线备份 clash_smart；切 Smart：cp clash_smart clash_meta 后 LuCI 启用，切回：rm clash_meta 露出固件内 Meta |
-| 2026-12-13 | 待编 | 护 U 盘：zram-swap 128MB（优先级 100）+ 日志归档往日文件 gzip 压缩 |
-| 2026-12-13 | 待编 | sysctl 护栏：conntrack_max=65536、tcp time_wait=30、swappiness=10 |
-| 2026-12-13 | 待编 | OpenClash 日志轮转阈值 4MB→1MB、保留尾部 2000→1000 行（LuCI 日志页读不动大文件，日常保持可显示） |
+| 2026-12-10 | 固件变更 | 按社区版调整：PassWall2+sing-box 换 OpenClash 0.48.020+Mihomo v1.19.34，AdGuardHome 换 adblock-fast；加 statistics、banip、arpbind、package-manager、commands、autoreboot、p910nd、extroot、模板；删 accesscontrol、luci-app-igmpproxy、turboacc、argon-config 翻译；ccache 加 CONFIG_DEVEL；工作流加每周日 03:00 上游检查与门禁 |
+| 2026-12-11 | 固件变更 | 99 脚本加 swap 自启（/overlay/swapfile 存在时首次启动 swapon 并写 rc.local 持久化） |
+| 2026-12-11 | 固件变更 | 删 luci-app-attendedsysupgrade（76→75 包；ASU 只编官方原版，误点会刷掉定制，定制更新只走 GitHub 编译） |
+| 2026-12-11 | 固件变更 | DHCP 租期 30 天改 7 天 |
+| 2026-12-12 | 固件变更 | 通用优化进固件：BT 防冲垮三层（防火墙 return 绕过脚本+watcher、tracker geosite fake-ip-filter、UDP conntrack 超时 30/60）、sysctl rmem/wmem 上限 + nlbwmon 缓冲 10485760、watchcat 改国内双目标、adblock-fast 超时 60/30 并行 4 + 每周四 05:04 更新、OpenClash 模板升 v4 脱敏版；build.yml 加门禁与隐私扫描， |
+| 2026-12-12 | 固件变更 | 日志三套保留：OpenClash log_size 16384 + 4MB 轮转归档（14 天/2GB 上限）、系统日志环形 512KB + 落盘轮转（30 天）、内核 dmesg 增量归档（30 天/512MB 上限）；归档均带 extroot 守卫，未扩容不写内置闪存， |
+| 2026-12-13 | 固件变更 | CI/脚本优化：make 回退简化、bt-bypass 按链计数、extroot 改 UUID 挂载 |
+| 2026-12-13 | 固件变更 | OpenClash 模板健康检查放宽：url-test interval 60→300、fallback 60→120；log-level 保持 info（连接日志供验收排障，轮转兜底） |
+| 2026-12-13 | 固件变更 | sysupgrade.conf 收窄为 OpenClash 四个数据子目录（防内核遮蔽）、模板显式 fake-ip-range6 + nameserver-policy + 微软连通性域名、日志容量口径分开、bt 锁龄检查 |
+| 2026-12-13 | 固件变更 | 双内核编入：Meta 改走上游原版 INCLUDE_CORE 选项浮动最新，Smart diy 注入离线备份 clash_smart；切 Smart：cp clash_smart clash_meta 后 LuCI 启用，切回：rm clash_meta 露出固件内 Meta |
+| 2026-12-13 | 固件变更 | 护 U 盘：zram-swap 128MB（优先级 100）+ 日志归档往日文件 gzip 压缩 |
+| 2026-12-13 | 固件变更 | sysctl 护栏：conntrack_max=65536、tcp time_wait=30、swappiness=10 |
+| 2026-12-13 | 固件变更 | OpenClash 日志轮转阈值 4MB→1MB、保留尾部 2000→1000 行（LuCI 日志页读不动大文件，日常保持可显示） |
 
 ## 2026-12-13 编译层批次
 
@@ -122,18 +116,18 @@
 - 99 脚本防覆盖守卫（初始化标记）、孤儿配置守卫清理、静态 IP 自检 `/usr/sbin/lan-ip-audit.sh` + 自定义命令。
 - 工作流门禁：defconfig 死行报告、禁入插件硬拦、镜像体积警告/硬拦。
 
-## 2026-12-14 批次（8 项，用户批准）
+## 2026-12-14 批次（8 项）
 
 - extroot fstab 自愈（99 迁移块：merged fstab 始终含 /overlay 条目；sda1 有旧 upper 但未挂载时补条目重启一次，标记防循环）。
 - 内核默认 Smart：固件 clash_meta=Smart、clash_smart=Smart、clash_meta_meta=Meta（切回 Meta：cp clash_meta_meta clash_meta 并关 Smart）；迁移块按 smart_enable 自动匹配防 crash loop。
 - 99 脚本版本化文件名 99-n60pro-defaults-20261214（防 extroot whiteout 遮蔽，每批 bump 日期）。
 - sysctl 护栏移 /etc/sysctl.d/99-n60pro.conf（不进保留清单，固件版恒生效；sysctl.conf 同值防旧副本反盖）。
-- 面板只留 Metacubexd，删 Zashboard UI 与按钮（用户拍板，省约 4.34 MiB）。
+- 面板只留 Metacubexd，删 Zashboard UI 与按钮（省约 4.34 MiB）。
 - extroot 脚本安全化：只归档 upper/work 到 upper-old-<时间>，保留 swapfile/openclash-logs/system-logs，不再清整盘。
 - adblock-fast 五列表进 factory 模板（StevenBlack/1Hosts-Lite/AdAway/anti-AD/Hagezi-DoH-Bypass，canary 开，强制 DNS 53+853，每周四 05:04，超时 60/30 并行 4）。
 - 新增只读 /usr/sbin/route-audit.sh 路由统一查看 + LuCI 自定义命令。
 
-## 刷机前检查清单（2026-12-14 run #22 事故后新增）
+## 刷机前检查清单
 
 保留设置刷机时 sysupgrade 先把配置备份打包进 tmpfs，备份包 + 固件包必须小于 tmp 空闲，否则静默失败（卡在 Saving config files、不重启）。刷前 SSH 查：
 
@@ -145,8 +139,4 @@ df -h /tmp; du -sh /overlay/upper/etc/openclash/* 2>/dev/null | sort -h | tail -
 - tmp 空闲不足时先删 /tmp 残留文件（如旧 sysupgrade.tgz），或停 OpenClash 腾内存。
 - LuCI 刷写无反应且未重启时，查 `logread | grep upgrade` 是否停在 Saving config files；清理后可用 SSH `sysupgrade -v /tmp/firmware.bin` 带日志重刷。
 - 刷后验收：extroot 挂载、内核版本、enable/config_path、面板、插件日志页、route-audit、bt-bypass 规则计数。
-- 刷后查内部 overlay（/mnt/ubi0_2）占用：配置备份先恢复进内部 overlay 再挂 extroot，sysupgrade.tgz 与 Geo/core 副本会残留写满内部 overlay（run #22 实测 99%），迁移块已自动清理，仍建议刷后 `df -h /mnt/ubi0_2` 确认。
-
-## 2026-12-14 README 口径修正
-
-- 前半部分现行口径与 config/99 脚本/run #17 manifest 对齐：74 包、adblock-fast 五列表、OpenClash dev（0.48.022 实测）、默认 Smart/Meta 备份、cron 定时重启、DHCP 7 天、sysupgrade 只保四子目录。历史修订记录行保留原样。
+- 刷后查内部 overlay（/mnt/ubi0_2）占用：配置备份先恢复进内部 overlay 再挂 extroot，sysupgrade.tgz 与 Geo/core 副本会残留写满内部 overlay，迁移块已自动清理，仍建议刷后 `df -h /mnt/ubi0_2` 确认。
